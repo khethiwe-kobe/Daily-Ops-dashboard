@@ -77,3 +77,4 @@ a.ord { font-weight: 500; text-decoration: underline dotted; text-underline-offs
 .kthread .box { margin-top: 8px; }
 .donebar { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
 .donebar.ready { border: 1px solid var(--good); }
+.queues.brands{margin-bottom:-4px}

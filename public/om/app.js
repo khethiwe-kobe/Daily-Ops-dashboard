@@ -76,7 +76,7 @@
     token: safeGet(LS_TOKEN), me: null, denied: null,
     view: TABS.some(([v]) => v === location.hash.slice(1)) ? location.hash.slice(1) : (TABS.some(([v]) => v === safeGet(LS_VIEW)) ? safeGet(LS_VIEW) : 'today'),
     items: null, desk: null, subs: null, settings: {}, errors: {}, loading: {},
-    subQ: 'open', subSearch: '', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
+    subQ: 'open', subBrand: 'all', subSearch: '', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
   }
   function safeGet(k) { try { return localStorage.getItem(k) } catch { return null } }
   function safeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
@@ -298,7 +298,10 @@
   // ---------- Subscriptions ----------
   function subsView() {
     const d = state.subs
-    const rows = d?.rows || []
+    const all = d?.rows || []
+    const rows = state.subBrand === 'all' ? all : all.filter((r) => r.brand === state.subBrand)
+    const nb = (b) => all.filter((r) => r.brand === b).length
+    const brandBtn = (k, l) => h('button', { class: 'q' + (state.subBrand === k ? ' on' : ''), onclick: () => { state.subBrand = k; render() } }, l, h('b', { text: String(k === 'all' ? all.length : nb(k)) }))
     const qs = { open: rows.filter((r) => !r.done), late: rows.filter((r) => r.breach), done: rows.filter((r) => r.done), all: rows }
     const s = state.subSearch.toLowerCase()
     const shown = (qs[state.subQ] || rows).filter((r) => !s || `${r.customer} ${r.order} ${r.kashifReason}`.toLowerCase().includes(s))
@@ -309,7 +312,8 @@
       errBox('subs', 'Could not read Kashif\'s messages'),
       d && !d.loopLinkSet ? loopLinkSetup() : null,
       d?.pending ? h('div', { class: 'banner' }, h('span', { text: `Still checking ${d.pending} customers in Loop (Loop allows 2 lookups every 3 seconds). This fills in by itself.` })) : null,
-      h('div', { class: 'queues' }, q('open', 'Not done in Loop'), q('late', 'Past 24 hours'), q('done', 'Done in Loop'), q('all', 'All'),
+      h('div', { class: 'queues brands' }, brandBtn('all', 'Both brands'), brandBtn('INN', 'InnaDerm'), brandBtn('SER', 'Serentia')),
+      h('div', { class: 'queues' }, q('open', 'Not done'), q('late', 'Past 24 hours'), q('done', 'Done'), q('all', 'All'),
         h('input', { class: 'search', placeholder: 'Search name, #INN, reason', value: state.subSearch, oninput: (e) => { state.subSearch = e.target.value; const pos = e.target.selectionStart; render(); const i = $('.queues .search'); if (i) { i.focus(); i.setSelectionRange(pos, pos) } } })),
       h('div', { class: 'tlist' }, !d ? h('div', { class: 'empty', text: state.loading.subs ? 'Reading Kashif\'s messages and checking Loop…' : 'No data yet.' }) : shown.length ? shown.map(subRow) : h('div', { class: 'empty', text: 'Nothing in this queue.' })),
       reasonReport())
@@ -320,12 +324,13 @@
       : r.loop?.error ? h('span', { class: 'tag warn', title: r.loop.error, text: 'Loop: ?' })
       : !r.loop ? h('span', { class: 'tag warn', text: r.brand === 'SER' ? 'Serentia: search in Loop' : 'Customer not found' })
       : r.loop.checking ? h('span', { class: 'tag', text: 'Checking Loop…' })
+      : r.doneVia === 'cancelled instead' ? h('span', { class: 'tag good', title: 'Asked to pause, but the subscription is cancelled, so it no longer bills', text: 'Loop: cancelled (asked: pause)' })
       : r.status ? h('span', { class: 'tag ' + (r.done ? 'good' : r.status === 'ACTIVE' ? 'bad' : 'warn'), text: 'Loop: ' + r.status.toLowerCase() }) : h('span', { class: 'tag warn', text: r.loop.subs.length ? `${r.loop.subs.length} subscriptions` : 'No subscription in Loop' })
     const sum = h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { open ? state.open.delete(r.key) : state.open.add(r.key); render() } },
       h('span', { class: 'sla ' + (r.done ? 'ok' : r.breach ? 'bad' : r.hours > 12 ? 'warn' : ''), text: r.done ? 'Done' : ageTxt(r.hours) }),
       h('span', { class: 'who' }, h('b', { text: r.customer || 'Customer' })),
       h('span', { class: 'subj' }, h('b', { text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}` }), h('span', { text: r.threads?.[0]?.customerSaid ? `"${r.threads[0].customerSaid.slice(0, 90)}"` : r.kashifReason })),
-      h('span', { class: 'tags' }, loopTag, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
+      h('span', { class: 'tags' }, r.brand === 'SER' ? h('span', { class: 'tag', text: 'Serentia' }) : null, loopTag, r.doneVia === 'your message' ? h('span', { class: 'tag good', title: 'Counted done from your own message to Kashif', text: 'Done (your message)' }) : null, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
     return h('div', { class: 'trow' + (r.breach ? ' back' : open ? ' open' : '') }, sum, open ? subDetail(r) : null)
   }
   function suggestReason(t) {
@@ -372,7 +377,7 @@
   }
   // One click once Loop confirms it: replies in Kashif's thread that the request is done.
   function doneBar(r) {
-    const verb = r.ask === 'cancel' ? 'cancelled' : 'paused'
+    const verb = r.ask === 'cancel' || r.doneVia === 'cancelled instead' ? 'cancelled' : 'paused'
     if (r.toldKashif) return h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: 'Kashif told' }), ` ${fmtWhen(r.toldKashif)}: ${verb} in Loop.`)
     const unverifiable = r.brand === 'SER' || !r.loop || r.loop.error || !(r.loop.subs || []).length
     if (!r.done && !unverifiable) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `Loop still shows ${r.status ? r.status.toLowerCase() : 'no matching subscription'}. Once you've ${verb} it in Loop, re-check, then tell Kashif in one click.` }), h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }))
