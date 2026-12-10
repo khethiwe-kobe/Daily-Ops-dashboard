@@ -65,3 +65,14 @@ a.ord { font-weight: 500; text-decoration: underline dotted; text-underline-offs
 .top .brand .name{letter-spacing:.03em;font-size:14px}
 @media (min-width:900px){.top-in{gap:10px}}
 .top .tabs button{padding-inline:10px}
+
+/* Subscriptions: order email, thread with Kashif */
+.kv-line { margin-top: 10px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.kv-line .copy { cursor: copy; overflow-wrap: anywhere; }
+.kv-line .copy[data-copied]::after { content: ' copied'; font-weight: 400; color: var(--good); }
+.kthread .k-msg { padding: 8px 10px; border: 1px solid var(--hair); border-radius: 10px; margin-top: 6px; }
+.kthread .k-msg.him { background: var(--surface-2); }
+.kthread .k-msg .when { color: var(--muted); font-size: 11.5px; }
+.kthread .box { margin-top: 8px; }
+.donebar { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.donebar.ready { border: 1px solid var(--good); }

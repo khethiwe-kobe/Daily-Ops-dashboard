@@ -74,7 +74,7 @@
     token: safeGet(LS_TOKEN), me: null, denied: null,
     view: TABS.some(([v]) => v === location.hash.slice(1)) ? location.hash.slice(1) : (TABS.some(([v]) => v === safeGet(LS_VIEW)) ? safeGet(LS_VIEW) : 'today'),
     items: null, desk: null, subs: null, settings: {}, errors: {}, loading: {},
-    subQ: 'open', subSearch: '', open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
+    subQ: 'open', subSearch: '', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
   }
   function safeGet(k) { try { return localStorage.getItem(k) } catch { return null } }
   function safeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
@@ -184,6 +184,7 @@
   function render() {
     const app = $('#app')
     const y = scrollY
+    const fa = document.activeElement, fid = fa && fa.id, sel = fid && 'selectionStart' in fa ? [fa.selectionStart, fa.selectionEnd] : null
     app.replaceChildren()
     if (!state.me) return app.append(loginView())
     app.append(topBar())
@@ -193,6 +194,7 @@
     app.append(wrap)
     if (state.order) app.append(orderPop())
     scrollTo(0, y)
+    if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); if (sel) try { el.setSelectionRange(sel[0], sel[1]) } catch {} } }
   }
 
   function loginView() {
@@ -321,25 +323,83 @@
       h('span', { class: 'sla ' + (r.done ? 'ok' : r.breach ? 'bad' : r.hours > 12 ? 'warn' : ''), text: r.done ? 'Done' : ageTxt(r.hours) }),
       h('span', { class: 'who' }, h('b', { text: r.customer || 'Customer' })),
       h('span', { class: 'subj' }, h('b', { text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}` }), h('span', { text: r.threads?.[0]?.customerSaid ? `"${r.threads[0].customerSaid.slice(0, 90)}"` : r.kashifReason })),
-      h('span', { class: 'tags' }, loopTag, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null))
+      h('span', { class: 'tags' }, loopTag, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
     return h('div', { class: 'trow' + (r.breach ? ' back' : open ? ' open' : '') }, sum, open ? subDetail(r) : null)
+  }
+  function suggestReason(t) {
+    const x = String(t || '').toLowerCase()
+    return /e-?mail|duplicate|twice|two subscriptions|wrong account/.test(x) ? 'Wrong email or duplicate'
+      : /reaction|rash|burn|itch|irritat|allerg|break ?out|sting/.test(x) ? 'Side effect or reaction'
+      : /expensive|afford|price|money|cost|budget/.test(x) ? 'Too expensive'
+      : /no (results?|difference|change)|not working|didn'?t work|doesn'?t work/.test(x) ? 'No results yet'
+      : /enough|stock ?pile|too much|still have|plenty/.test(x) ? 'Have enough product'
+      : /travel|away|holiday|vacation|moving/.test(x) ? 'Travelling or away'
+      : /card|payment|bank|declin|charged/.test(x) ? 'Payment problem' : 'Other'
+  }
+  // The ClickUp thread under Kashif's request: his and your replies, and a box
+  // to reply in that thread. Two clicks to send; drafts survive the auto refresh.
+  function kashifThread(r) {
+    const th = Array.isArray(r.thread) ? r.thread : []
+    const box = h('textarea', { id: 'reply-' + r.key, class: 'box', style: 'min-height:70px', placeholder: 'Reply to Kashif in this request\'s thread…', value: state.drafts[r.key] || '' })
+    const msg = h('span', { class: 'note', style: 'margin:0' })
+    const send = h('button', { class: 'btn sm', text: 'Reply in his thread' })
+    let armed = false
+    const disarm = () => { armed = false; send.textContent = 'Reply in his thread'; send.classList.remove('danger') }
+    box.oninput = () => { state.drafts[r.key] = box.value; disarm() }
+    const ask = h('button', { class: 'btn ghost sm', text: 'Ask for email and details', onclick: () => { box.value = `Hi Kashif, for ${r.customer || 'this customer'} (${r.order}): please send me the customer's email address and a bit more on why they want to ${r.ask}. Is there an email or chat I can read? Thanks`; state.drafts[r.key] = box.value; disarm(); box.focus() } })
+    send.onclick = async () => {
+      const text = box.value.trim()
+      if (!text) return
+      if (!armed) { armed = true; send.textContent = 'Confirm: send to Kashif'; send.classList.add('danger'); return }
+      send.disabled = true; msg.textContent = 'Sending…'
+      try {
+        await api('/api/om/kashif', { method: 'POST', body: { text, replyTo: r.messageId } })
+        delete state.drafts[r.key]
+        r.thread = [...th, { id: 'local' + Date.now(), at: Date.now(), fromKashif: false, text }]
+        render(); loadSubs(true)
+      } catch (e) { msg.textContent = 'Not confirmed: ' + e.message + '. Check ClickUp before sending again.'; send.disabled = false; disarm() }
+    }
+    return h('div', { class: 'kthread' },
+      h('div', { class: 'lbl', style: 'margin-top:14px', text: th.length ? `Thread with Kashif (${th.length})` : 'Thread with Kashif' }),
+      r.thread?.error ? h('p', { class: 'muted', text: 'Could not load the thread: ' + r.thread.error }) : null,
+      th.map((m) => h('div', { class: 'k-msg' + (m.fromKashif ? ' him' : ' me') }, h('span', { class: 'who', text: m.fromKashif ? 'Kashif' : 'You' }), h('span', { class: 'when', text: fmtWhen(m.at) }), h('div', { text: m.text }))),
+      !th.length && !r.thread?.error ? h('p', { class: 'muted', style: 'margin:2px 0 8px', text: 'No replies yet. If he answers in the main DM instead, it shows under Chargebacks & CS and in ClickUp.' }) : null,
+      doneBar(r),
+      box, h('div', { class: 'row-actions' }, ask, send, msg))
+  }
+  // One click once Loop confirms it: replies in Kashif's thread that the request is done.
+  function doneBar(r) {
+    const verb = r.ask === 'cancel' ? 'cancelled' : 'paused'
+    if (r.toldKashif) return h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: 'Kashif told' }), ` ${fmtWhen(r.toldKashif)}: ${verb} in Loop.`)
+    if (!r.done) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `Loop still shows ${r.status ? r.status.toLowerCase() : 'no matching subscription'}. Once you've ${verb} it in Loop, re-check, then tell Kashif in one click.` }), h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }))
+    const msg = h('span', { class: 'note', style: 'margin:0' })
+    const btn = h('button', { class: 'btn sm', text: `Done: tell Kashif it's ${verb}` })
+    btn.onclick = async () => {
+      btn.disabled = true; msg.textContent = 'Sending…'
+      const text = `Done: ${r.customer || 'the customer'} (${r.order}) is now ${verb} in Loop. Thanks Kashif`
+      try { await api('/api/om/kashif', { method: 'POST', body: { text, replyTo: r.messageId, doneKey: r.key } }); r.toldKashif = Date.now(); r.thread = [...(Array.isArray(r.thread) ? r.thread : []), { id: 'local' + Date.now(), at: Date.now(), fromKashif: false, text }]; render(); loadPart('items', '/api/om/items') }
+      catch (e) { msg.textContent = 'Not confirmed: ' + e.message + '. Check ClickUp before trying again.'; btn.disabled = false }
+    }
+    return h('div', { class: 'donebar ready' }, h('span', { class: 'tag good', text: `Loop: ${verb}` }), btn, msg)
   }
   function subDetail(r) {
     const t0 = r.threads?.[0]
     const left = h('div', null,
       h('div', { class: 'lbl', text: 'The customer, in their own words' }),
       t0 ? h('div', null, h('p', { class: 'said', text: t0.customerSaid || '(no text captured)' }),
-        h('div', { class: 'note', text: `${t0.subject} · last message ${fmtWhen(t0.lastIn)}${t0.boardReason ? ' · reason on the support board: ' + t0.boardReason : ''}` }),
+        h('div', { class: 'note', text: `${t0.byName ? 'Matched by name, check it is the same person · ' : ''}${t0.subject} · last message ${fmtWhen(t0.lastIn)}${t0.boardReason ? ' · reason on the support board: ' + t0.boardReason : ''}` }),
         h('div', { class: 'row-actions' }, ext(t0.link, 'Open email thread', 'btn sm')),
         r.threads.length > 1 ? h('details', null, h('summary', { text: `${r.threads.length - 1} more thread${r.threads.length > 2 ? 's' : ''}` }), r.threads.slice(1).map((t) => h('div', { style: 'margin-top:8px' }, h('p', { class: 'said', text: t.customerSaid }), h('div', { class: 'row-actions' }, ext(t.link, `Open: ${t.subject}`))))) : null)
-        : h('p', { class: 'muted', style: 'margin:4px 0', text: r.email ? 'No email from this customer in the support inbox. Kashif may have had it by chat or Re:amaze.' : 'Customer email not found for this order.' }),
+        : h('p', { class: 'muted', style: 'margin:4px 0', text: r.email ? 'No email found in the support inbox under this address, order number or name. The customer may have written from another address: search Gmail below, or ask Kashif.' : 'Customer email not found for this order. Ask Kashif below.' }),
+      h('div', { class: 'kv-line' }, h('span', { class: 'muted', text: 'Order email: ' }), r.email ? h('b', { class: 'copy', title: 'Click to copy', text: r.email, onclick: (e) => { try { navigator.clipboard.writeText(r.email); e.target.dataset.copied = '1'; setTimeout(() => { delete e.target.dataset.copied }, 1200) } catch {} } }) : h('span', { text: 'not found' }), ' ', ext(r.gmailSearch, 'Search Gmail')),
       h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Kashif wrote' }),
-      h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }))
+      h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }),
+      kashifThread(r))
     const subs = r.loop?.subs || []
     const reason = h('select', null, SUB_REASONS.map((x) => h('option', { text: x }))), note = h('input', { placeholder: 'Detail (optional)', value: t0?.customerSaid ? t0.customerSaid.slice(0, 200) : r.kashifReason || '' })
-    if (r.logged) { reason.value = r.logged.reason; note.value = r.logged.note || '' }
+    if (r.logged) { reason.value = r.logged.reason; note.value = r.logged.note || '' } else reason.value = suggestReason(`${r.kashifReason} ${t0?.customerSaid || ''}`)
     const msg = h('span', { class: 'msg' })
-    const logIt = async () => { msg.textContent = 'Saving…'; try { await save('sublog', { order: r.order, customer: r.customer, action: r.ask, reason: reason.value, note: note.value, requested: ymd(new Date(r.at)), logged: today(), loopStatus: r.status || '' }, r.key) } catch (e) { msg.textContent = e.message } }
+    const logIt = async () => { msg.textContent = 'Saving…'; try { await save('sublog', { order: r.order, customer: r.customer, action: r.ask, reason: reason.value, note: note.value, requested: ymd(new Date(r.at)), logged: today(), loopStatus: r.status || '' }, r.key, true) } catch (e) { msg.textContent = e.message } }
     const right = h('div', null,
       h('div', { class: 'lbl', text: 'Loop' }),
       r.loop?.error ? h('p', { class: 'muted', text: r.brand === 'SER' ? 'Serentia Loop is not connected yet (needs the Serentia Loop token).' : `Could not check Loop (${r.loop.error}).` })
@@ -365,12 +425,12 @@
     return h('div', { class: 'banner', style: 'flex-wrap:wrap' }, h('span', null, h('b', { text: 'One-time setup for "Open in Loop": ' }), 'open any subscription in Loop, copy the address bar and paste it here.'), input, h('button', { class: 'btn sm', text: 'Save', onclick: go }), msg)
   }
   function reasonReport() {
-    const L = (state.items?.sublog || []).filter((l) => inPeriod(l.logged, state.repP))
+    const L = (state.items?.sublog || []).filter((l) => l.reason && inPeriod(l.logged, state.repP))
     const by = {}
     for (const l of L) { const k = `${l.action === 'cancel' ? 'Cancel' : 'Pause'}: ${l.reason}`; by[k] = (by[k] || 0) + 1 }
     const e = Object.entries(by).sort((a, b) => b[1] - a[1])
     const mx = Math.max(1, ...e.map((x) => x[1]))
-    const csv = () => download('subscription-reasons.csv', [['Requested', 'Logged', 'Order', 'Customer', 'Action', 'Reason', 'Detail', 'Loop status'], ...(state.items?.sublog || []).map((l) => [l.requested, l.logged, l.order, l.customer, l.action, l.reason, l.note, l.loopStatus])])
+    const csv = () => download('subscription-reasons.csv', [['Requested', 'Logged', 'Order', 'Customer', 'Action', 'Reason', 'Detail', 'Loop status'], ...(state.items?.sublog || []).filter((l) => l.reason).map((l) => [l.requested, l.logged, l.order, l.customer, l.action, l.reason, l.note, l.loopStatus])])
     return section('Why they pause or cancel', `${L.length} logged ${state.repP === 'week' ? 'this week' : 'this month'}`, h('span', { class: 'seg' }, [['week', 'This week'], ['month', 'This month']].map(([p, l]) => h('button', { 'aria-pressed': String(state.repP === p), text: l, onclick: () => { state.repP = p; render() } }))),
       h('div', { class: 'card' }, e.length ? h('div', { class: 'hbars' }, e.map(([k, v]) => h('div', { class: 'hbar' }, h('span', { class: 'n', title: k, text: k }), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(v / mx) * 100}%;background:var(--s2)` })), h('span', { class: 'v', text: String(v) })))) : h('div', { class: 'empty', text: 'Log a reason on each request and the totals appear here.' }),
         h('div', { class: 'row-actions' }, h('button', { class: 'btn ghost sm', text: 'Download all (CSV)', onclick: csv }))))
