@@ -1,5 +1,5 @@
 import { admin, fail, ok } from '../_auth'
-import { orderDetail } from '../../../../lib/om/desk'
+import { orderDetail, orderSearchLink } from '../../../../lib/om/desk'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -9,6 +9,6 @@ export async function GET(request) {
   const name = new URL(request.url).searchParams.get('name')
   try {
     const o = await orderDetail(name)
-    return o ? ok(o) : Response.json({ error: 'Order not found' }, { status: 404 })
+    return ok(o || { notFound: true, name, link: orderSearchLink(name) })
   } catch (e) { return fail(e) }
 }

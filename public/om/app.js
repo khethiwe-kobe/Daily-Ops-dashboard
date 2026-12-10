@@ -145,7 +145,7 @@
   async function loadAll() {
     if (state.me.role !== 'admin') { state.denied = true; render(); return }
     loadPart('items', '/api/om/items')
-    loadPart('desk', '/api/om/desk')
+    loadPart('desk', '/api/om/desk').then(syncShopify)
     loadPart('settings', '/api/om/settings')
     loadSubs(false)
   }
@@ -154,6 +154,22 @@
     try { state[key] = await api(url); state.errors[key] = null } catch (e) { state.errors[key] = e.message }
     state.loading[key] = false; render()
   }
+  // Orders only update when something asks Shopify for them, so this page does it
+  // itself: on load and every 10 minutes while open. Errors show on the Fulfilment tab.
+  let lastSync = 0
+  async function syncShopify() {
+    if (state.syncing || Date.now() - lastSync < 9 * 60e3) return
+    state.syncing = true; lastSync = Date.now(); render()
+    try {
+      let r = null
+      for (let i = 0; i < 15; i++) { r = await api('/api/innaderm/sync', { method: 'POST' }); if (r.complete || r.error || r.configured === false) break }
+      state.syncError = r?.configured === false ? 'Shopify is not connected on the site.' : r?.error || null
+      if (!state.syncError) state.syncedAt = Date.now()
+      state.desk = await api('/api/om/desk'); state.errors.desk = null
+    } catch (e) { state.syncError = e.message }
+    state.syncing = false; render()
+  }
+  setInterval(() => { if (state.me && document.visibilityState === 'visible') syncShopify() }, 60e3)
   let subTries = 0
   async function loadSubs(fresh) {
     state.loading.subs = true; render()
@@ -460,6 +476,7 @@
     const o = state.order
     const close = () => { state.order = null; render() }
     const body = o.loading ? h('p', { class: 'muted', text: 'Loading from Shopify…' }) : o.error ? h('p', { class: 'muted', text: o.error })
+      : o.notFound ? h('div', null, h('p', { class: 'muted', text: 'Shopify did not return this order to the page. Its app can only see orders from the last 60 days, so older orders open in Shopify instead.' }), h('div', { class: 'row-actions' }, ext(o.link, 'Find it in Shopify')))
       : h('div', null,
         h('dl', { class: 'kv' },
           h('dt', { text: 'Placed' }), h('dd', { text: fmtWhen(o.createdAt) }), h('dt', { text: 'Customer' }), h('dd', { text: `${o.customer || '–'}${o.email ? ' · ' + o.email : ''}` }),
@@ -482,6 +499,11 @@
     const f = state.desk?.fulfilment
     if (!f) return h('div', null, errBox('desk', 'Could not load orders'), h('div', { class: 'empty', text: 'Loading orders…' }))
     if (f.error) return h('div', { class: 'banner', text: 'Orders: ' + f.error })
+    const newest = f.lastOrderUpdate ? new Date(f.lastOrderUpdate).getTime() : 0
+    const stale = !state.syncing && (state.syncError || Date.now() - newest > 6 * 36e5)
+    const syncNote = state.syncing ? h('div', { class: 'banner' }, h('span', { text: 'Updating orders from Shopify… the lists below refresh when it finishes.' }))
+      : state.syncError ? h('div', { class: 'banner' }, h('span', null, h('b', { text: 'Shopify update failed: ' }), state.syncError, '. The lists below are from ', fmtWhen(f.lastOrderUpdate), ' and may be out of date.'), h('button', { class: 'btn ghost sm', text: 'Try again', onclick: () => { lastSync = 0; syncShopify() } }))
+      : stale ? h('div', { class: 'banner' }, h('span', { text: `Newest order change from Shopify is ${fmtWhen(f.lastOrderUpdate)}. If that's not recent, these lists are out of date.` }), h('button', { class: 'btn ghost sm', text: 'Update now', onclick: () => { lastSync = 0; syncShopify() } })) : null
     const tbl = (rows, cols) => h('div', { class: 'scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, cols.map(([l, , n]) => h('th', { class: n ? 'num' : null, text: l })))), h('tbody', null, rows.map((r) => h('tr', null, cols.map(([, fn, n]) => h('td', { class: n ? 'num' : null }, fn(r))))))))
     const zBtn = (r, issue) => h('button', { class: 'tbtn', text: 'Zendrop', onclick: () => { zendrop.order = r.name; zendrop.paid = String(r.at).slice(0, 10); zendrop.issue = issue; render(); const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) } })
     const out = h('textarea', { id: 'zout', class: 'box', style: 'min-height:170px', value: zText() })
@@ -491,9 +513,9 @@
     const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
     const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; out.value = zText() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
     const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Sharmaine, Rachel or Roman at Zendrop.' })
-    return h('div', null,
-      h('div', { class: 'kpis section' }, tile('New orders, last 24h', String(f.recent.filter((r) => r.ageH <= 24).length), `${f.recent.length} in 48 hours`), tile('Paid 24h+, no tracking', String(f.noTracking.length), 'send these to Zendrop', f.noTracking.length > 0), tile('In transit 15+ days', String(f.stuck.length), 'ask for a carrier trace', f.stuck.length > 0), tile('Orders synced', fmtWhen(f.lastOrderUpdate), 'from Shopify, every 10 min'), tile('Serentia', '–', 'needs the Serentia Shopify app')),
-      section('Paid more than 24 hours ago, no tracking', 'The 24-hour rule. Oldest first. Click an order for the full detail.', null,
+    return h('div', null, syncNote,
+      h('div', { class: 'kpis section' }, tile('New orders, last 24h', String(f.recent.filter((r) => r.ageH <= 24).length), `${f.recent.length} in 48 hours`), tile('Paid 24h+, no tracking', String(f.noTracking.length), 'send these to Zendrop', f.noTracking.length > 0), tile('In transit 15+ days', String(f.stuck.length), 'ask for a carrier trace', f.stuck.length > 0), tile('Latest order change', fmtWhen(f.lastOrderUpdate), state.syncing ? 'updating from Shopify…' : state.syncedAt ? `checked Shopify ${fmtWhen(state.syncedAt)}` : 'checks Shopify every 10 min while open', !!stale), tile('Serentia', '–', 'needs the Serentia Shopify app')),
+      section('Paid more than 24 hours ago, no tracking', 'The 24-hour rule, last 60 days (Shopify only shows this app 60 days of orders). Oldest first. Click an order for the full detail.', null,
         h('div', { class: 'card' }, f.noTracking.length ? tbl(f.noTracking, [['Order', (r) => ordLink(r.name)], ['Placed', (r) => fmtWhen(r.at)], ['Waiting', (r) => h('span', { class: 'sla ' + (r.ageH > 72 ? 'bad' : 'warn'), text: ageTxt(r.ageH) })], ['Status', (r) => (r.fulfilledAt ? 'Fulfilled, no tracking' : String(r.status || '').toLowerCase().replace(/_/g, ' '))], ['Units', (r) => String(r.units), 1], ['', (r) => zBtn(r, r.fulfilledAt ? 'No tracking uploaded' : 'Not fulfilled')]]) : h('div', { class: 'empty', text: 'Every paid order from more than 24 hours ago has tracking.' }))),
       section('Stuck in transit', 'Shipped 15 to 60 days ago and not delivered.', null,
         h('div', { class: 'card' }, f.stuck.length ? tbl(f.stuck.slice(0, 40), [['Order', (r) => ordLink(r.name)], ['Shipped', (r) => `${r.daysInTransit} days ago`], ['Carrier', (r) => `${r.carrier || '–'} ${r.tracking || ''}`], ['Country', (r) => r.country || '–'], ['Last status', (r) => String(r.shipping || '').toLowerCase().replace(/_/g, ' ')], ['', (r) => zBtn(r, 'Tracking not moving')]]) : h('div', { class: 'empty', text: 'Nothing stuck.' }))),
