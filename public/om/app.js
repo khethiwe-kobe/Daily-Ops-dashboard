@@ -12,17 +12,60 @@
   const SUB_REASONS = ['Have enough product', 'Too expensive', 'No results yet', 'Side effect or reaction', 'Wrong email or duplicate', 'Travelling or away', 'Payment problem', 'Other']
   const REF_REASONS = ['Not received / lost', 'Damaged', 'Wrong item', 'No results', 'Skin reaction', 'Subscription charge', 'Goodwill', 'Other']
   const CHECK = [['klaviyo', 'Klaviyo flows and emails'], ['loop', 'Loop offer or discount'], ['designs', 'Designs and banners'], ['page', 'Landing page checked'], ['codes', 'Discount codes tested'], ['kaching', 'Kaching badges'], ['off', 'Switch-off date set']]
-  const SCHED = [
-    ['05:00', '06:00', 'Prayer and devotion'], ['06:00', '07:00', 'Gym and shower'],
-    ['07:00', '07:45', 'Control sweep', 'sweep', 'Subscriptions, Fulfilment and Chargebacks tabs, top to bottom'],
-    ['07:45', '10:00', 'Focus 1', 'focus', 'The NB deadline with the nearest date'], ['10:00', '11:00', 'Breakfast'],
-    ['11:00', '12:30', 'Focus 2', 'focus', 'Second NB item, or the day\'s theme'],
-    ['12:30', '13:00', 'Midday pulse', 'sweep', 'Kashif past 24h? Zendrop replies?'],
-    ['13:00', '15:00', 'Creative block', 'creative', 'UGC, Insense, Trybe, shipping updates'],
-    ['15:00', '16:00', 'Admin and structure', 'admin', 'ClickUp hygiene, logs, docs'], ['16:00', '17:00', 'Break: read a book'],
-    ['17:00', '17:30', 'Close the day', 'admin', 'End-of-day update, set tomorrow\'s Focus 1'],
+  // The fixed week. Each block: [start, end, title, kind, detail]. Work kinds
+  // (sweep, focus, projects, admin, call) count towards the day's hours.
+  const WORK = new Set(['sweep', 'focus', 'projects', 'admin', 'call'])
+  const MORNING = (dow) => [
+    ['04:00', '05:00', 'Prayer and devotion', 'life', dow === 1 ? 'If you can, prepare for action time here' : ''],
+    ['05:00', '06:00', 'Gym', 'life'],
+    dow === 3 ? ['06:00', '07:00', 'Morning prayer', 'life', 'Structure or district'] : ['06:00', '07:00', 'Shower and get ready', 'life'],
   ]
-  const WEEK = [['Mon', 'Plan the week, Zendrop invoices'], ['Tue', 'Offers and sites: offer checklists, landing-page conversion, customer research'], ['Wed', 'Fulfilment and CS quality: score Kashif'], ['Thu', 'Money: refunds, chargebacks, software spend'], ['Fri', 'Review, weekly report, Calvin call 15:00']]
+  const CORE = (dow) => [
+    ['07:00', '08:00', 'Control sweep', 'sweep', 'Subscriptions, Fulfilment and Chargebacks tabs, top to bottom'],
+    ['08:00', '08:30', 'Breakfast', 'meal', 'No later than 09:00'],
+    ['08:30', '11:00', 'Focus 1', 'focus', 'The NB deadline with the nearest date'],
+    ['11:00', '13:00', 'Focus 2', 'focus', 'Second NB item, or the day\'s theme'],
+    ['13:00', '14:00', 'Lunch', 'meal'],
+    ['14:00', '14:30', 'Midday pulse', 'sweep', 'Kashif past 24h? Zendrop replies? Risky emails?'],
+    ...(dow === 5 ? [
+      ['14:30', '15:00', 'Prepare for Calvin', 'admin', 'Numbers tab up to date, decisions you need'],
+      ['15:00', '16:00', 'Calvin / Khethiwe weekly call', 'call'],
+      ['16:00', '16:45', 'Weekly report', 'admin', 'Refunds, subscriptions, chargebacks, fulfilment'],
+      ['16:45', '17:00', 'Close the week', 'admin', 'Set Saturday\'s catch-up list'],
+    ] : [
+      ['14:30', '16:00', 'Projects', 'projects', 'Chargeback investigations, Klaviyo clean-up, SOPs, closing out Insense and Trybe'],
+      ['16:00', '16:45', 'Admin and structure', 'admin', 'ClickUp hygiene, logs, docs'],
+      ['16:45', '17:00', 'Close the day', 'admin', 'End-of-day update, set tomorrow\'s Focus 1'],
+    ]),
+  ]
+  const EVENING = {
+    1: [['17:00', '18:00', 'Break: prepare for action time', 'life', 'Includes travel, if not done at devotion'], ['18:00', '19:00', 'Open', 'life'], ['19:00', null, 'Action time', 'evening', 'Earlier on some weeks']],
+    2: [['17:00', null, 'Evening free', 'life', 'Work late only if the week needs it']],
+    3: [['17:00', '20:00', 'Home cell', 'evening', 'Includes travel']],
+    4: [['17:00', '18:00', 'Free', 'life'], ['18:00', '20:30', 'Rehearsals (on rehearsal weeks)', 'evening', 'Every 2 to 3 weeks. Starts 19:00; includes prep and travel']],
+    5: [['17:00', null, 'Weekend starts', 'life']],
+  }
+  const SAT = [
+    ['04:00', '05:00', 'Prayer and devotion', 'life'], ['05:00', '06:00', 'Gym', 'life'], ['08:00', '09:00', 'Breakfast', 'meal'],
+    ['09:00', '10:00', 'Saturday sweep', 'sweep', 'Kashif, Zendrop, chargebacks, new orders'],
+    ['10:00', '11:30', 'Catch-up', 'focus', 'Whatever slipped this week'],
+    ['11:30', '12:00', 'Plan next week', 'admin', 'Dates on every deadline, Monday\'s Focus 1'],
+  ]
+  const dayBlocks = (dow) => (dow === 0 ? [] : dow === 6 ? SAT : [...MORNING(dow), ...CORE(dow), ...(EVENING[dow] || [])])
+  const toMin = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b }
+  const endMin = (b) => (b[1] ? toMin(b[1]) : toMin(b[0]) + 120)
+  const workHours = (dow) => dayBlocks(dow).filter((b) => WORK.has(b[3])).reduce((s, b) => s + (endMin(b) - toMin(b[0])) / 60, 0)
+  const fmtH = (n) => (n ? `${Number.isInteger(n) ? n : n.toFixed(1)} h` : 'No work')
+  // Theme and evening per day, Sunday = 0.
+  const WEEK = [
+    [0, 'Sun', 'Rest. No work.', ''],
+    [1, 'Mon', 'Start the week: Zendrop invoices, Saturday\'s plan', 'Action time 19:00'],
+    [2, 'Tue', 'Offers and sites: offer checklists, landing-page conversion, customer research', 'Evening free'],
+    [3, 'Wed', 'Fulfilment and CS quality: score Kashif', 'Home cell 17:00 to 20:00'],
+    [4, 'Thu', 'Money: refunds, chargebacks, software spend', 'Rehearsals 18:00 to 20:30 (some weeks)'],
+    [5, 'Fri', 'Review, weekly report, Calvin call 15:00', 'Done at 17:00'],
+    [6, 'Sat', 'Catch-up and plan next week', '3 hours, 09:00 to 12:00'],
+  ]
   const NUMS = [['dispute', 'InnaDerm dispute rate', 'under 1%'], ['frt', 'First response time', 'under 24h'], ['refpct', 'Refunds + replacements', 'under 2% of revenue'], ['renew', 'InnaDerm first-renewal rate', '45%'], ['cvrS', 'Serentia conversion', '2 to 2.5%'], ['cvrI', 'InnaDerm conversion', '3.5 to 4%'], ['aov', 'Average order value', 'weekly'], ['soft', 'Software spend', 'about $3,200 a month'], ['inv', 'Inventory cover', 'weekly'], ['tp', 'Trustpilot score', 'weekly']]
   const UNOWNED = ['Refund log and 2% tracking', 'Daily dispute review, evidence within 24h', 'SLA tracking (first reply)', 'Stuck-order sweeps', 'Fulfilment Health Check sheet', 'COGs and invoice reconciliation', 'Recurring Issues Log', 'Trustpilot replies', 'Facebook comments', 'Coaching Kashif with the scorecard', 'End-of-day and weekly summaries to Calvin', 'InnaDerm Zendrop sheet and SOPs']
   const RISK = /chargeback|dispute|paypal (claim|case)|my bank|fraud|scam|lawyer|attorney|legal|\bbbb\b|reaction|rash|burn|allerg|never (arrived|received)|not received|stolen/i
@@ -191,29 +234,35 @@
   // ---------- Today ----------
   function todayView() {
     const now = new Date(), dow = now.getDay(), mins = now.getHours() * 60 + now.getMinutes()
-    const toM = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b }
-    const weekday = dow >= 1 && dow <= 5
-    const blocks = SCHED.map((b) => (dow === 5 && b[0] === '15:00' ? ['15:00', '16:00', 'Calvin / Khethiwe weekly call', 'focus', 'Bring the Numbers tab and the decisions you need'] : b))
-    const cur = weekday ? blocks.find((b) => mins >= toM(b[0]) && mins < toM(b[1])) : null
-    const nxt = weekday ? blocks.find((b) => toM(b[0]) > mins) : null
+    const show = state.schedDay ?? dow
+    const blocks = dayBlocks(dow)
+    const cur = blocks.find((b) => mins >= toMin(b[0]) && mins < endMin(b))
+    const nxt = blocks.find((b) => toMin(b[0]) > mins)
+    const theme = WEEK.find((w) => w[0] === dow)
     const c = counts()
     const mini = (l, v, s, bad) => h('div', { class: 'mini' }, h('div', { class: 'l', text: l }), h('div', { class: 'v', style: bad ? 'color:#ff8f7d' : null, text: v == null ? '–' : String(v) }), s ? h('div', { class: 's', text: s }) : null)
+    const span = (b) => (b[1] ? `${b[0]}–${b[1]}` : `From ${b[0]}`)
     const hero = h('div', { class: 'decision hero' },
       h('div', null, h('div', { class: 'q', text: now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) }),
-        h('div', { class: 'now', text: cur ? cur[2] : weekday ? (mins < 300 ? 'Before the day starts' : 'Day closed') : 'Weekend' }),
-        h('div', { class: 'nowsub', text: cur ? `${cur[0]}–${cur[1]}${cur[4] ? ' · ' + cur[4] : ''}` : nxt ? `Next: ${nxt[2]} at ${nxt[0]}` : weekday ? 'Theme today: ' + (WEEK[dow - 1] || ['', ''])[1] : 'The fixed schedule runs Monday to Friday.' })),
+        h('div', { class: 'now', text: dow === 0 ? 'Rest day' : cur ? cur[2] : nxt ? 'Before the day starts' : 'Day done' }),
+        h('div', { class: 'nowsub', text: dow === 0 ? 'No work on Sundays.' : cur ? `${span(cur)}${cur[4] ? ' · ' + cur[4] : ''}` : nxt ? `Next: ${nxt[2]} at ${nxt[0]}` : 'Theme today: ' + theme[2] })),
       mini('Kashif requests open', c.subsOpen, c.subsLate ? `${c.subsLate} past 24 hours` : 'none past 24 hours', c.subsLate > 0),
       mini('No tracking after 24h', c.noTracking, 'paid InnaDerm orders', c.noTracking > 0),
       mini('Deadlines late', c.late, c.stalled ? `${c.stalled} stalled` : 'none stalled', c.late > 0))
-    const sched = h('div', { class: 'sched' }, blocks.map((b) => h('div', { class: 'r' + (weekday && mins >= toM(b[1]) ? ' past' : '') + (cur === b ? ' on' : '') }, h('time', { text: b[0] }), h('div', null, h('div', { text: b[2] }), b[4] ? h('div', { class: 'd', text: b[4] }) : null), b[3] === 'focus' ? h('span', { class: 'tag warn', text: 'Non-negotiable' }) : b[3] === 'sweep' ? h('span', { class: 'tag', text: 'Sweep' }) : h('span'))))
+    const list = dayBlocks(show)
+    const tagFor = (k) => (k === 'focus' ? h('span', { class: 'tag warn', text: 'Non-negotiable' }) : k === 'sweep' ? h('span', { class: 'tag', text: 'Sweep' }) : k === 'call' ? h('span', { class: 'tag', text: 'Call' }) : k === 'evening' ? h('span', { class: 'tag good', text: 'Commitment' }) : h('span'))
+    const sched = list.length ? h('div', { class: 'sched' }, list.map((b) => h('div', { class: 'r' + (show === dow && mins >= endMin(b) ? ' past' : '') + (show === dow && cur === b ? ' on' : '') + (WORK.has(b[3]) ? '' : ' off') }, h('time', { text: b[0] }), h('div', null, h('div', { text: b[2] }), b[4] ? h('div', { class: 'd', text: b[4] }) : null), tagFor(b[3]))))
+      : h('div', { class: 'empty', text: 'Sunday: rest. No work.' })
+    const dayPick = h('div', { class: 'seg' }, [1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { 'aria-pressed': String(show === d), onclick: () => { state.schedDay = d === dow ? null : d; render() } }, WEEK[d][1])))
     const due = openTasks().slice().sort((a, b) => String(a.due || '9').localeCompare(b.due || '9') || (b.nb - a.nb)).slice(0, 7)
+    const weekTotal = [1, 2, 3, 4, 5, 6].reduce((s, d) => s + workHours(d), 0)
     return h('div', null, hero,
       h('div', { class: 'grid section' },
-        h('div', { class: 'card c8' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Fixed schedule' }), h('div', { class: 'hint', text: 'Monday to Friday. Focus blocks are protected: no inbox, no ClickUp.' }))), sched),
+        h('div', { class: 'card c8' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: `Fixed schedule · ${WEEK[show][1]} · ${fmtH(workHours(show))} of work` }), h('div', { class: 'hint', text: 'Focus blocks are protected: no inbox, no ClickUp.' })), h('div', { class: 'tools' }, dayPick)), sched),
         h('div', { class: 'card c4' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Due next' }), h('div', { class: 'hint', text: 'Every item has a date.' })), h('div', { class: 'tools' }, h('button', { class: 'tbtn', text: 'All deadlines', onclick: () => setView('deadlines') }))),
           state.items ? (due.length ? due.map(taskRow) : h('div', { class: 'empty', text: 'Nothing open.' })) : h('div', { class: 'empty', text: 'Loading…' }))),
-      section('Weekly rhythm', 'One theme a day, on top of the daily sweep. Last working day of the month: month report, dispute rate, ClickUp access review, Klaviyo list health.', null,
-        h('div', { class: 'week' }, WEEK.map(([d, t], i) => h('div', { class: 'd' + (i === dow - 1 ? ' on' : '') }, h('b', { text: d }), t)))))
+      section('The week', `${fmtH(weekTotal)} of work: 8.5 h Monday to Friday (07:00 to 17:00), 3 h on Saturday. Last working day of the month: month report, dispute rate, ClickUp access review, Klaviyo list health.`, null,
+        h('div', { class: 'week' }, [1, 2, 3, 4, 5, 6, 0].map((d) => h('div', { class: 'd' + (d === dow ? ' on' : ''), style: 'cursor:pointer', onclick: () => { state.schedDay = d === dow ? null : d; render() } }, h('b', null, WEEK[d][1], h('span', { class: 'hrs', text: fmtH(workHours(d)) })), WEEK[d][2], WEEK[d][3] ? h('div', { class: 'ev', text: WEEK[d][3] }) : null)))))
   }
 
   // ---------- Deadlines ----------
