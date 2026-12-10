@@ -27,8 +27,9 @@ const nextConfig = {
     return [
       { source: '/innaderm', headers: [{ key: 'Content-Security-Policy', value: frame }] },
       { source: '/innaderm/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }] },
-      { source: '/om', headers: [{ key: 'Content-Security-Policy', value: frame }] },
-      { source: '/om/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }] },
+      // The Command Center changes often: never let a browser keep an old copy.
+      { source: '/om', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
+      { source: '/om/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
     ]
   },
 }
