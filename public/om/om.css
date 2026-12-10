@@ -26,6 +26,8 @@
 .task { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--hair); font-size: 13px; }
 .task:first-child { border-top: 0; }
 .task input[type=checkbox] { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--ink); }
+.task.tagged { grid-template-columns: 96px 1fr auto; align-items: center; }
+.task.tagged > .tag { justify-self: start; white-space: nowrap; }
 .task .t { font-weight: 500; }
 .task .m { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .task .due { font-size: 12px; white-space: nowrap; text-align: right; color: var(--ink-2); }
