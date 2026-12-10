@@ -78,3 +78,22 @@ a.ord { font-weight: 500; text-decoration: underline dotted; text-underline-offs
 .donebar { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
 .donebar.ready { border: 1px solid var(--good); }
 .queues.brands{margin-bottom:-4px}
+/* Brand switch: InnaDerm navy and gold, Serentia plum, so the two never get mixed up */
+.brandsw{display:inline-flex}
+.brandsw button{font-weight:700}
+.brandsw button.b-INN[aria-pressed="true"]{background:#0f2f5c;color:#f3d48a}
+.brandsw button.b-SER[aria-pressed="true"]{background:#5b2a86;color:#fff}
+.brandbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:14px;margin:4px 0 16px;color:#fff}
+.brandbar b{font-size:18px;letter-spacing:.01em}
+.brandbar>span{opacity:.9}
+.brandbar .right{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.brandbar.b-INN{background:#0f2f5c}
+.brandbar.b-INN b{color:#f3d48a}
+.brandbar.b-SER{background:#5b2a86}
+.brandbar .seg button{color:#fff}
+.brandbar .seg button[aria-pressed="true"]{background:#fff;color:#111}
+.brandbar .btn.ghost{color:#fff;border-color:rgba(255,255,255,.5)}
+:root[data-brand="SER"] .top{box-shadow:inset 0 -3px 0 #5b2a86}
+:root[data-brand="INN"] .top{box-shadow:inset 0 -3px 0 #0f2f5c}
+.tdetail.one{grid-template-columns:1fr}
+tr.untagged td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
