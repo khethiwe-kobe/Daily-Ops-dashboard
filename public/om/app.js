@@ -396,7 +396,7 @@
       h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }),
       kashifThread(r))
     const subs = r.loop?.subs || []
-    const reason = h('select', null, SUB_REASONS.map((x) => h('option', { text: x }))), note = h('input', { placeholder: 'Detail (optional)', value: t0?.customerSaid ? t0.customerSaid.slice(0, 200) : r.kashifReason || '' })
+    const reason = h('select', null, SUB_REASONS.map((x) => h('option', { text: x }))), note = h('input', { placeholder: 'Detail (optional)', value: r.kashifReason || '' })
     if (r.logged) { reason.value = r.logged.reason; note.value = r.logged.note || '' } else reason.value = suggestReason(`${r.kashifReason} ${t0?.customerSaid || ''}`)
     const msg = h('span', { class: 'msg' })
     const logIt = async () => { msg.textContent = 'Saving…'; try { await save('sublog', { order: r.order, customer: r.customer, action: r.ask, reason: reason.value, note: note.value, requested: ymd(new Date(r.at)), logged: today(), loopStatus: r.status || '' }, r.key, true) } catch (e) { msg.textContent = e.message } }
