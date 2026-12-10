@@ -345,7 +345,7 @@
       r.loop?.error ? h('p', { class: 'muted', text: r.brand === 'SER' ? 'Serentia Loop is not connected yet (needs the Serentia Loop token).' : `Could not check Loop (${r.loop.error}).` })
         : !subs.length ? h('p', { class: 'muted', text: r.loop?.checking ? 'Checking…' : 'No subscription found for this customer.' })
         : h('div', { class: 'list' }, subs.map((s) => h('div', { class: 'it' }, h('div', null, h('b', { text: s.status.toLowerCase() }), s.id === r.loop.matchId ? h('span', { class: 'tag good', text: 'this order' }) : null, h('div', { class: 'm', text: `Loop #${s.id}${s.next && s.status === 'ACTIVE' ? ' · next billing ' + new Date(s.next * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}` })),
-          s.link ? ext(s.link, 'Open in Loop', 'btn sm') : h('button', { class: 'btn ghost sm', text: 'Set the Loop link', onclick: () => { state.view = 'subs'; render(); const i = $('#loopurl'); if (i) i.focus() } })))),
+          s.link ? ext(s.link, 'Open in Loop', 'btn sm') : h('span', { class: 'muted', style: 'font-size:12px', text: 'No Loop link' })))),
       h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Log the reason (for the weekly and monthly report)' }),
       h('div', { class: 'reasonbox', style: 'display:grid;gap:6px' }, reason, note, h('div', { class: 'actions' }, h('button', { class: 'btn sm', text: r.logged ? 'Update' : 'Log reason', onclick: logIt }), msg)))
     return h('div', { class: 'tdetail' }, left, right)
