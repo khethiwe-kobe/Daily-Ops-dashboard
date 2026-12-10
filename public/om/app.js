@@ -9,7 +9,7 @@
   const LS_VIEW = 'om.view'
   const TABS = [['today', 'Today'], ['subs', 'Subscriptions'], ['fulfil', 'Fulfilment'], ['risk', 'Chargebacks & CS'], ['money', 'Refunds'], ['offers', 'Offers'], ['deadlines', 'Deadlines'], ['numbers', 'Numbers']]
   const AREAS = ['Fulfilment', 'CS and chargebacks', 'Subscriptions', 'Money', 'Reputation', 'Offers and sites', 'Systems', 'Research', 'Calvin', 'Unowned SOP']
-  const SUB_REASONS = ['Have enough product', 'Too expensive', 'No results yet', 'Side effect or reaction', 'Wrong email or duplicate', 'Travelling or away', 'Payment problem', 'Other']
+  const SUB_REASONS = ['Didn\'t know it was a subscription', 'Have enough product', 'Too expensive', 'No results yet', 'Side effect or reaction', 'Wrong email or duplicate', 'Travelling or away', 'Payment problem', 'Other']
   const REF_REASONS = ['Not received / lost', 'Damaged', 'Wrong item', 'No results', 'Skin reaction', 'Subscription charge', 'Goodwill', 'Other']
   const CHECK = [['klaviyo', 'Klaviyo flows and emails'], ['loop', 'Loop offer or discount'], ['designs', 'Designs and banners'], ['page', 'Landing page checked'], ['codes', 'Discount codes tested'], ['kaching', 'Kaching badges'], ['off', 'Switch-off date set']]
   // The fixed week. Each block: [start, end, title, kind, detail]. Work kinds
@@ -331,6 +331,7 @@
   function suggestReason(t) {
     const x = String(t || '').toLowerCase()
     return /e-?mail|duplicate|twice|two subscriptions|wrong account/.test(x) ? 'Wrong email or duplicate'
+      : /(wasn'?t|not|never) (intend|aware|know|mean)|didn'?t (know|realis|realiz|mean|intend)|unintention|by mistake|by accident|(n'?t|not) want (a |any )?recurring|no recurring|one[- ]?(off|time)|only want(ed)? (one|1|a single)/.test(x) ? 'Didn\'t know it was a subscription'
       : /reaction|rash|burn|itch|irritat|allerg|break ?out|sting/.test(x) ? 'Side effect or reaction'
       : /expensive|afford|price|money|cost|budget/.test(x) ? 'Too expensive'
       : /no (results?|difference|change)|not working|didn'?t work|doesn'?t work/.test(x) ? 'No results yet'
