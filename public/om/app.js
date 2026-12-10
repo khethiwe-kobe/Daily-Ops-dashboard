@@ -1,0 +1,491 @@
+/* OM Desk: the Operations Manager's own page. Plain JS, no build step.
+   Same login, look and tokens as /innaderm. Everything data-driven goes in
+   with textContent / createElement, never as markup. */
+;(() => {
+  'use strict'
+
+  const LS_TOKEN = 'innaderm.token'
+  const LS_THEME = 'innaderm.theme'
+  const LS_VIEW = 'om.view'
+  const TABS = [['today', 'Today'], ['subs', 'Subscriptions'], ['fulfil', 'Fulfilment'], ['risk', 'Chargebacks & CS'], ['money', 'Refunds'], ['offers', 'Offers'], ['deadlines', 'Deadlines'], ['numbers', 'Numbers']]
+  const AREAS = ['Fulfilment', 'CS and chargebacks', 'Subscriptions', 'Money', 'Reputation', 'Offers and sites', 'Systems', 'Research', 'Calvin', 'Unowned SOP']
+  const SUB_REASONS = ['Have enough product', 'Too expensive', 'No results yet', 'Side effect or reaction', 'Wrong email or duplicate', 'Travelling or away', 'Payment problem', 'Other']
+  const REF_REASONS = ['Not received / lost', 'Damaged', 'Wrong item', 'No results', 'Skin reaction', 'Subscription charge', 'Goodwill', 'Other']
+  const CHECK = [['klaviyo', 'Klaviyo flows and emails'], ['loop', 'Loop offer or discount'], ['designs', 'Designs and banners'], ['page', 'Landing page checked'], ['codes', 'Discount codes tested'], ['kaching', 'Kaching badges'], ['off', 'Switch-off date set']]
+  const SCHED = [
+    ['05:00', '06:00', 'Prayer and devotion'], ['06:00', '07:00', 'Gym and shower'],
+    ['07:00', '07:45', 'Control sweep', 'sweep', 'Subscriptions, Fulfilment and Chargebacks tabs, top to bottom'],
+    ['07:45', '10:00', 'Focus 1', 'focus', 'The NB deadline with the nearest date'], ['10:00', '11:00', 'Breakfast'],
+    ['11:00', '12:30', 'Focus 2', 'focus', 'Second NB item, or the day\'s theme'],
+    ['12:30', '13:00', 'Midday pulse', 'sweep', 'Kashif past 24h? Zendrop replies?'],
+    ['13:00', '15:00', 'Creative block', 'creative', 'UGC, Insense, Trybe, shipping updates'],
+    ['15:00', '16:00', 'Admin and structure', 'admin', 'ClickUp hygiene, logs, docs'], ['16:00', '17:00', 'Break: read a book'],
+    ['17:00', '17:30', 'Close the day', 'admin', 'End-of-day update, set tomorrow\'s Focus 1'],
+  ]
+  const WEEK = [['Mon', 'Plan the week, Zendrop invoices'], ['Tue', 'Ad pipeline: InnaDerm batches'], ['Wed', 'Fulfilment and CS quality: score Kashif'], ['Thu', 'Money: refunds, chargebacks, software spend'], ['Fri', 'Review, weekly report, Calvin call 15:00']]
+  const NUMS = [['dispute', 'InnaDerm dispute rate', 'under 1%'], ['frt', 'First response time', 'under 24h'], ['refpct', 'Refunds + replacements', 'under 2% of revenue'], ['renew', 'InnaDerm first-renewal rate', '45%'], ['cvrS', 'Serentia conversion', '2 to 2.5%'], ['cvrI', 'InnaDerm conversion', '3.5 to 4%'], ['aov', 'Average order value', 'weekly'], ['soft', 'Software spend', 'about $3,200 a month'], ['inv', 'Inventory cover', 'weekly'], ['tp', 'Trustpilot score', 'weekly']]
+  const UNOWNED = ['Refund log and 2% tracking', 'Daily dispute review, evidence within 24h', 'SLA tracking (first reply)', 'Stuck-order sweeps', 'Fulfilment Health Check sheet', 'COGs and invoice reconciliation', 'Recurring Issues Log', 'Trustpilot replies', 'Facebook comments', 'Coaching Kashif with the scorecard', 'End-of-day and weekly summaries to Calvin', 'InnaDerm Zendrop sheet and SOPs']
+  const RISK = /chargeback|dispute|paypal (claim|case)|my bank|fraud|scam|lawyer|attorney|legal|\bbbb\b|reaction|rash|burn|allerg|never (arrived|received)|not received|stolen/i
+
+  const state = {
+    token: safeGet(LS_TOKEN), me: null, denied: null,
+    view: TABS.some(([v]) => v === location.hash.slice(1)) ? location.hash.slice(1) : (TABS.some(([v]) => v === safeGet(LS_VIEW)) ? safeGet(LS_VIEW) : 'today'),
+    items: null, desk: null, subs: null, settings: {}, errors: {}, loading: {},
+    subQ: 'open', subSearch: '', open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
+  }
+  function safeGet(k) { try { return localStorage.getItem(k) } catch { return null } }
+  function safeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
+
+  // ---------- DOM ----------
+  const $ = (s, r = document) => r.querySelector(s)
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag)
+    if (props) for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue
+      if (k === 'class') el.className = v
+      else if (k === 'text') el.textContent = v
+      else if (k === 'html') el.innerHTML = v // static markup from this file only
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+      else if (k === 'style') el.style.cssText = v
+      else if (k === 'value') el.value = v
+      else if (k === 'checked') el.checked = !!v
+      else el.setAttribute(k, v === true ? '' : v)
+    }
+    for (const kid of kids.flat()) { if (kid == null || kid === false) continue; el.append(kid.nodeType ? kid : document.createTextNode(String(kid))) }
+    return el
+  }
+  const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null)
+  const ext = (href, text, cls = 'btn ghost sm') => (safeUrl(href) ? h('a', { class: cls, href, target: '_blank', rel: 'noopener', text }) : null)
+
+  // ---------- dates ----------
+  const pad = (n) => String(n).padStart(2, '0')
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const parseYmd = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d) }
+  const today = () => ymd(new Date())
+  const dayDiff = (s) => Math.round((parseYmd(s) - parseYmd(today())) / 864e5)
+  const fmtDue = (s) => { if (!s) return 'No date'; const n = dayDiff(s); const d = parseYmd(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 0 ? `${d} · ${-n}d late` : d }
+  const fmtWhen = (t) => { if (!t) return '–'; const x = new Date(t); return x.toDateString() === new Date().toDateString() ? x.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : x.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }
+  const ageTxt = (hrs) => (hrs == null ? '–' : hrs < 48 ? `${Math.round(hrs)} h` : `${Math.round(hrs / 24)} d`)
+  const money = (n) => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const pct = (n) => (n == null || !isFinite(n) ? '–' : (Math.round(n * 100) / 100).toFixed(2) + '%')
+  const weekStart = () => { const t = new Date(); t.setHours(0, 0, 0, 0); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return t }
+  const inPeriod = (s, p) => { if (!s) return false; const d = parseYmd(s); if (p === 'all') return true; if (p === 'week') return d >= weekStart(); const t = new Date(); return d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear() }
+
+  // ---------- API ----------
+  async function api(path, opts = {}) {
+    const headers = { Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }
+    if (state.token) headers.Authorization = 'Bearer ' + state.token
+    const r = await fetch(path, { ...opts, headers, credentials: 'include', body: opts.body ? JSON.stringify(opts.body) : undefined })
+    let json = null
+    try { json = await r.json() } catch {}
+    if (r.status === 401) { state.token = null; safeSet(LS_TOKEN, null); state.me = null; render(); throw new Error('Signed out') }
+    if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+    return json
+  }
+  async function save(kind, data, id, merge = false) {
+    const r = await api('/api/om/items', { method: 'POST', body: { kind, id, data, merge } })
+    const list = state.items[kind] || (state.items[kind] = [])
+    const i = list.findIndex((x) => x.id === r.id)
+    if (i >= 0) list[i] = { ...list[i], ...r }; else list.push(r)
+    render()
+    return r
+  }
+
+  async function boot() {
+    applyTheme()
+    if (state.token || document.cookie.includes('inn_session')) { try { state.me = await api('/api/innaderm/auth/me') } catch { state.me = null } }
+    render()
+    if (state.me) loadAll()
+  }
+  async function loadAll() {
+    if (state.me.role !== 'admin') { state.denied = true; render(); return }
+    loadPart('items', '/api/om/items')
+    loadPart('desk', '/api/om/desk')
+    loadPart('settings', '/api/om/settings')
+    loadSubs(false)
+  }
+  async function loadPart(key, url) {
+    state.loading[key] = true; render()
+    try { state[key] = await api(url); state.errors[key] = null } catch (e) { state.errors[key] = e.message }
+    state.loading[key] = false; render()
+  }
+  let subTries = 0
+  async function loadSubs(fresh) {
+    state.loading.subs = true; render()
+    try {
+      state.subs = await api('/api/om/subs' + (fresh ? '?fresh=1' : '')); state.errors.subs = null
+      if (state.subs.pending && subTries < 6) { subTries += 1; setTimeout(() => loadSubs(false), 3000) } else subTries = 0
+    } catch (e) { state.errors.subs = e.message }
+    state.loading.subs = false; render()
+  }
+
+  // ---------- theme ----------
+  function applyTheme() { const t = safeGet(LS_THEME); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme') }
+  function toggleTheme() { const cur = document.documentElement.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); safeSet(LS_THEME, cur === 'dark' ? 'light' : 'dark'); applyTheme() }
+
+  // ---------- counts ----------
+  const tasks = () => (state.items?.task || [])
+  const openTasks = () => tasks().filter((t) => t.status !== 'done')
+  const stalled = (t) => t.status === 'doing' && t.startedAt && Date.now() - t.startedAt > 5 * 864e5
+  function counts() {
+    const rows = state.subs?.rows || []
+    const f = state.desk?.fulfilment
+    return {
+      subsOpen: rows.filter((r) => !r.done).length, subsLate: rows.filter((r) => r.breach).length,
+      late: openTasks().filter((t) => t.due && dayDiff(t.due) < 0).length, stalled: openTasks().filter(stalled).length,
+      noTracking: f?.noTracking?.length ?? null, risky: Array.isArray(state.desk?.risk) ? state.desk.risk.filter((x) => x.waiting).length : null,
+    }
+  }
+
+  // ---------- frame ----------
+  function render() {
+    const app = $('#app')
+    const y = scrollY
+    app.replaceChildren()
+    if (!state.me) return app.append(loginView())
+    app.append(topBar())
+    const wrap = h('main', { class: 'wrap' })
+    if (state.denied) wrap.append(h('div', { class: 'banner', text: 'This page is for the Operations Manager. Your key opens the Innaderm dashboard instead.' }), h('p', null, h('a', { href: '/innaderm', text: 'Go to Innaderm Ops' })))
+    else wrap.append(({ today: todayView, subs: subsView, fulfil: fulfilView, risk: riskView, money: moneyView, offers: offersView, deadlines: deadlinesView, numbers: numbersView })[state.view]())
+    app.append(wrap)
+    if (state.order) app.append(orderPop())
+    scrollTo(0, y)
+  }
+
+  function loginView() {
+    const err = h('div', { class: 'err' })
+    const input = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'inn_xxxxxxxx-xxxxxxxx-…', 'aria-label': 'Access key', autofocus: true })
+    const btn = h('button', { class: 'btn', text: 'Open my desk' })
+    const submit = async (ev) => {
+      ev.preventDefault(); btn.disabled = true; err.textContent = ''
+      try { const r = await api('/api/innaderm/auth/login', { method: 'POST', body: { key: input.value } }); state.token = r.token; safeSet(LS_TOKEN, r.token); state.me = { name: r.name, role: r.role }; render(); loadAll() } catch (e) { err.textContent = e.message; btn.disabled = false }
+    }
+    return h('div', { class: 'login' }, h('form', { class: 'box', onsubmit: submit },
+      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OM' }), h('div', null, h('div', { class: 'name', text: 'OM Desk' }), h('div', { class: 'sub', text: 'InnaDerm and Serentia operations' }))),
+      h('h1', { text: 'Enter your access key' }),
+      h('p', { text: 'The same admin key as Innaderm Ops. You stay signed in on this device for 90 days.' }),
+      h('div', { class: 'field' }, h('label', { text: 'Access key' }), input), err, btn))
+  }
+
+  function setView(v) { state.view = v; safeSet(LS_VIEW, v); history.replaceState(null, '', '#' + v); render() }
+  addEventListener('hashchange', () => { const v = location.hash.slice(1); if (TABS.some(([x]) => x === v) && v !== state.view) { state.view = v; render() } })
+
+  function topBar() {
+    const c = counts()
+    const badge = { subs: c.subsLate, fulfil: c.noTracking, risk: c.risky, deadlines: c.late }
+    const busy = Object.values(state.loading).some(Boolean)
+    const tabs = h('div', { class: 'seg tabs', role: 'tablist' }, TABS.map(([v, l]) => h('button', { role: 'tab', 'aria-pressed': String(state.view === v), onclick: () => setView(v) }, l, badge[v] ? h('span', { class: 'n', text: String(badge[v]) }) : null)))
+    return h('header', { class: 'top' }, h('div', { class: 'top-in' },
+      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OM' }), h('div', null, h('span', { class: 'name', text: 'OM Desk' }), h('span', { class: 'sub', text: ' Khethiwe' }))),
+      tabs,
+      h('span', { class: 'pill' + (busy ? ' busy' : ''), title: 'Refresh everything', style: 'cursor:pointer', onclick: () => { loadAll() } }, h('i', { class: 'dot' }), busy ? 'Updating…' : 'Live · refresh'),
+      h('div', { class: 'user' },
+        h('a', { class: 'icon-btn', href: '/innaderm', title: 'Innaderm Ops', 'aria-label': 'Innaderm Ops', html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>' }),
+        h('button', { class: 'icon-btn', title: 'Light / dark', 'aria-label': 'Toggle theme', onclick: toggleTheme, html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>' }))))
+  }
+
+  const section = (title, why, right, ...body) => h('section', { class: 'section' }, h('div', { class: 'sec-head' }, h('h2', { text: title }), why ? h('span', { class: 'why', text: why }) : null, right ? h('span', { class: 'right' }, right) : null), ...body)
+  const errBox = (key, what) => (state.errors[key] ? h('div', { class: 'banner' }, h('span', null, h('b', { text: what + ': ' }), state.errors[key])) : null)
+  const tile = (label, value, sub, bad) => h('div', { class: 'card tile' }, h('div', { class: 'label', text: label }), h('div', { class: 'value', style: bad ? 'color:var(--bad)' : null, text: value }), sub ? h('div', { class: 'delta' }, h('span', { class: 'muted', text: sub })) : null)
+
+  // ---------- Today ----------
+  function todayView() {
+    const now = new Date(), dow = now.getDay(), mins = now.getHours() * 60 + now.getMinutes()
+    const toM = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b }
+    const weekday = dow >= 1 && dow <= 5
+    const blocks = SCHED.map((b) => (dow === 5 && b[0] === '15:00' ? ['15:00', '16:00', 'Calvin / Khethiwe weekly call', 'focus', 'Bring the Numbers tab and the decisions you need'] : b))
+    const cur = weekday ? blocks.find((b) => mins >= toM(b[0]) && mins < toM(b[1])) : null
+    const nxt = weekday ? blocks.find((b) => toM(b[0]) > mins) : null
+    const c = counts()
+    const mini = (l, v, s, bad) => h('div', { class: 'mini' }, h('div', { class: 'l', text: l }), h('div', { class: 'v', style: bad ? 'color:#ff8f7d' : null, text: v == null ? '–' : String(v) }), s ? h('div', { class: 's', text: s }) : null)
+    const hero = h('div', { class: 'decision hero' },
+      h('div', null, h('div', { class: 'q', text: now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) }),
+        h('div', { class: 'now', text: cur ? cur[2] : weekday ? (mins < 300 ? 'Before the day starts' : 'Day closed') : 'Weekend' }),
+        h('div', { class: 'nowsub', text: cur ? `${cur[0]}–${cur[1]}${cur[4] ? ' · ' + cur[4] : ''}` : nxt ? `Next: ${nxt[2]} at ${nxt[0]}` : weekday ? 'Theme today: ' + (WEEK[dow - 1] || ['', ''])[1] : 'The fixed schedule runs Monday to Friday.' })),
+      mini('Kashif requests open', c.subsOpen, c.subsLate ? `${c.subsLate} past 24 hours` : 'none past 24 hours', c.subsLate > 0),
+      mini('No tracking after 24h', c.noTracking, 'paid InnaDerm orders', c.noTracking > 0),
+      mini('Deadlines late', c.late, c.stalled ? `${c.stalled} stalled` : 'none stalled', c.late > 0))
+    const sched = h('div', { class: 'sched' }, blocks.map((b) => h('div', { class: 'r' + (weekday && mins >= toM(b[1]) ? ' past' : '') + (cur === b ? ' on' : '') }, h('time', { text: b[0] }), h('div', null, h('div', { text: b[2] }), b[4] ? h('div', { class: 'd', text: b[4] }) : null), b[3] === 'focus' ? h('span', { class: 'tag warn', text: 'Non-negotiable' }) : b[3] === 'sweep' ? h('span', { class: 'tag', text: 'Sweep' }) : h('span'))))
+    const due = openTasks().slice().sort((a, b) => String(a.due || '9').localeCompare(b.due || '9') || (b.nb - a.nb)).slice(0, 7)
+    return h('div', null, hero,
+      h('div', { class: 'grid section' },
+        h('div', { class: 'card c8' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Fixed schedule' }), h('div', { class: 'hint', text: 'Monday to Friday. Focus blocks are protected: no inbox, no ClickUp.' }))), sched),
+        h('div', { class: 'card c4' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Due next' }), h('div', { class: 'hint', text: 'Every item has a date.' })), h('div', { class: 'tools' }, h('button', { class: 'tbtn', text: 'All deadlines', onclick: () => setView('deadlines') }))),
+          state.items ? (due.length ? due.map(taskRow) : h('div', { class: 'empty', text: 'Nothing open.' })) : h('div', { class: 'empty', text: 'Loading…' }))),
+      section('Weekly rhythm', 'One theme a day, on top of the daily sweep. Last working day of the month: month report, dispute rate, ClickUp access review, Klaviyo list health.', null,
+        h('div', { class: 'week' }, WEEK.map(([d, t], i) => h('div', { class: 'd' + (i === dow - 1 ? ' on' : '') }, h('b', { text: d }), t)))))
+  }
+
+  // ---------- Deadlines ----------
+  function taskRow(t) {
+    const n = t.due ? dayDiff(t.due) : null
+    const cls = t.status === 'done' ? 'done' : n != null && n < 0 ? 'late' : n != null && n <= 2 ? 'soon' : ''
+    return h('div', { class: 'task ' + cls },
+      h('input', { type: 'checkbox', checked: t.status === 'done', 'aria-label': 'Done', onchange: (e) => save('task', e.target.checked ? { status: 'done', doneAt: Date.now() } : { status: 'doing' }, t.id, true) }),
+      h('div', null, h('div', { class: 't' }, t.nb ? h('span', { class: 'tag bad', text: 'NB' }) : null, t.nb ? ' ' : null, t.title),
+        h('div', { class: 'm' }, t.area || '', stalled(t) ? h('span', { class: 'tag bad', style: 'margin-left:6px', text: 'Stalled: finish it or move the date' }) : null, t.status === 'doing' && !stalled(t) ? h('span', { class: 'tag', style: 'margin-left:6px', text: 'In progress' }) : null)),
+      h('div', { class: 'due' }, h('div', { text: fmtDue(t.due) }),
+        t.status === 'todo' ? h('button', { class: 'tbtn', style: 'margin-top:4px', text: 'Start', onclick: () => save('task', { status: 'doing', startedAt: Date.now() }, t.id, true) }) : null))
+  }
+  function deadlinesView() {
+    const all = tasks().slice().sort((a, b) => (a.status === 'done') - (b.status === 'done') || String(a.due || '9').localeCompare(b.due || '9') || (b.nb - a.nb))
+    const list = all.filter((t) => state.area === 'All' || (state.area === 'NB' ? t.nb : t.area === state.area))
+    const title = h('input', { placeholder: 'What needs doing', required: true }), area = h('select', null, AREAS.map((a) => h('option', { text: a }))), due = h('input', { type: 'date', required: true }), nb = h('input', { type: 'checkbox' })
+    const add = async (e) => { e.preventDefault(); await save('task', { title: title.value, area: area.value, due: due.value, nb: nb.checked, status: 'todo' }); }
+    const chip = (a) => h('button', { class: 'q' + (state.area === a ? ' on' : ''), onclick: () => { state.area = a; render() } }, a, h('b', { text: String(a === 'All' ? all.filter((t) => t.status !== 'done').length : a === 'NB' ? all.filter((t) => t.nb && t.status !== 'done').length : all.filter((t) => t.area === a && t.status !== 'done').length) }))
+    return h('div', null,
+      section('Deadlines', 'Start it, finish it, or move the date on purpose. "Stalled" = started more than 5 days ago.', null,
+        h('div', { class: 'queues' }, ['All', 'NB', ...AREAS].map(chip)),
+        h('div', { class: 'card' }, errBox('items', 'Could not load'), state.items ? (list.length ? list.map(taskRow) : h('div', { class: 'empty', text: 'Nothing here.' })) : h('div', { class: 'empty', text: 'Loading…' }))),
+      section('Add a deadline', null, null, h('form', { class: 'card form-grid', onsubmit: add },
+        h('div', { class: 'field', style: 'grid-column:span 2' }, h('label', { text: 'What' }), title), h('div', { class: 'field' }, h('label', { text: 'Area' }), area),
+        h('div', { class: 'field' }, h('label', { text: 'Due' }), due), h('label', { class: 'field', style: 'display:flex;gap:8px;align-items:center' }, nb, 'NB priority'), h('button', { class: 'btn', text: 'Add' }))))
+  }
+
+  // ---------- Subscriptions ----------
+  function subsView() {
+    const d = state.subs
+    const rows = d?.rows || []
+    const qs = { open: rows.filter((r) => !r.done), late: rows.filter((r) => r.breach), done: rows.filter((r) => r.done), all: rows }
+    const s = state.subSearch.toLowerCase()
+    const shown = (qs[state.subQ] || rows).filter((r) => !s || `${r.customer} ${r.order} ${r.kashifReason}`.toLowerCase().includes(s))
+    const q = (k, l) => h('button', { class: 'q' + (state.subQ === k ? ' on' : ''), onclick: () => { state.subQ = k; render() } }, l, h('b', { text: String(qs[k].length) }))
+    return h('div', null,
+      h('div', { class: 'board-head' }, h('div', null, h('h2', { style: 'font-size:17px', text: 'Kashif\'s pause and cancel requests' }), h('div', { class: 'note', style: 'margin-top:2px', text: 'Last 30 days from his ClickUp DM, each checked against Loop and matched to the customer\'s own email. SLA: done in Loop within 24 hours.' })),
+        h('div', { class: 'signer' }, d?.checkedAt ? `Checked ${fmtWhen(d.checkedAt)}` : '', h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking Loop…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }), ext(d?.channel, 'Open DM in ClickUp'))),
+      errBox('subs', 'Could not read Kashif\'s messages'),
+      d && !d.loopLinkSet ? loopLinkSetup() : null,
+      d?.pending ? h('div', { class: 'banner' }, h('span', { text: `Still checking ${d.pending} customers in Loop (Loop allows 2 lookups every 3 seconds). This fills in by itself.` })) : null,
+      h('div', { class: 'queues' }, q('open', 'Not done in Loop'), q('late', 'Past 24 hours'), q('done', 'Done in Loop'), q('all', 'All'),
+        h('input', { class: 'search', placeholder: 'Search name, #INN, reason', value: state.subSearch, oninput: (e) => { state.subSearch = e.target.value; const pos = e.target.selectionStart; render(); const i = $('.queues .search'); if (i) { i.focus(); i.setSelectionRange(pos, pos) } } })),
+      h('div', { class: 'tlist' }, !d ? h('div', { class: 'empty', text: state.loading.subs ? 'Reading Kashif\'s messages and checking Loop…' : 'No data yet.' }) : shown.length ? shown.map(subRow) : h('div', { class: 'empty', text: 'Nothing in this queue.' })),
+      reasonReport())
+  }
+  function subRow(r) {
+    const open = state.open.has(r.key)
+    const loopTag = r.brand !== 'INN' && r.loop?.error ? h('span', { class: 'tag', text: 'Serentia Loop not connected' })
+      : r.loop?.error ? h('span', { class: 'tag warn', title: r.loop.error, text: 'Loop: ?' })
+      : !r.loop ? h('span', { class: 'tag warn', text: 'Customer not found' })
+      : r.loop.checking ? h('span', { class: 'tag', text: 'Checking Loop…' })
+      : r.status ? h('span', { class: 'tag ' + (r.done ? 'good' : r.status === 'ACTIVE' ? 'bad' : 'warn'), text: 'Loop: ' + r.status.toLowerCase() }) : h('span', { class: 'tag warn', text: r.loop.subs.length ? `${r.loop.subs.length} subscriptions` : 'No subscription in Loop' })
+    const sum = h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { open ? state.open.delete(r.key) : state.open.add(r.key); render() } },
+      h('span', { class: 'sla ' + (r.done ? 'ok' : r.breach ? 'bad' : r.hours > 12 ? 'warn' : ''), text: r.done ? 'Done' : ageTxt(r.hours) }),
+      h('span', { class: 'who' }, h('b', { text: r.customer || 'Customer' })),
+      h('span', { class: 'subj' }, h('b', { text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}` }), h('span', { text: r.threads?.[0]?.customerSaid ? `"${r.threads[0].customerSaid.slice(0, 90)}"` : r.kashifReason })),
+      h('span', { class: 'tags' }, loopTag, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null))
+    return h('div', { class: 'trow' + (r.breach ? ' back' : open ? ' open' : '') }, sum, open ? subDetail(r) : null)
+  }
+  function subDetail(r) {
+    const t0 = r.threads?.[0]
+    const left = h('div', null,
+      h('div', { class: 'lbl', text: 'The customer, in their own words' }),
+      t0 ? h('div', null, h('p', { class: 'said', text: t0.customerSaid || '(no text captured)' }),
+        h('div', { class: 'note', text: `${t0.subject} · last message ${fmtWhen(t0.lastIn)}${t0.boardReason ? ' · reason on the support board: ' + t0.boardReason : ''}` }),
+        h('div', { class: 'row-actions' }, ext(t0.link, 'Open email thread', 'btn sm')),
+        r.threads.length > 1 ? h('details', null, h('summary', { text: `${r.threads.length - 1} more thread${r.threads.length > 2 ? 's' : ''}` }), r.threads.slice(1).map((t) => h('div', { style: 'margin-top:8px' }, h('p', { class: 'said', text: t.customerSaid }), h('div', { class: 'row-actions' }, ext(t.link, `Open: ${t.subject}`))))) : null)
+        : h('p', { class: 'muted', style: 'margin:4px 0', text: r.email ? 'No email from this customer in the support inbox. Kashif may have had it by chat or Re:amaze.' : 'Customer email not found for this order.' }),
+      h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Kashif wrote' }),
+      h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }))
+    const subs = r.loop?.subs || []
+    const reason = h('select', null, SUB_REASONS.map((x) => h('option', { text: x }))), note = h('input', { placeholder: 'Detail (optional)', value: t0?.customerSaid ? t0.customerSaid.slice(0, 200) : r.kashifReason || '' })
+    if (r.logged) { reason.value = r.logged.reason; note.value = r.logged.note || '' }
+    const msg = h('span', { class: 'msg' })
+    const logIt = async () => { msg.textContent = 'Saving…'; try { await save('sublog', { order: r.order, customer: r.customer, action: r.ask, reason: reason.value, note: note.value, requested: ymd(new Date(r.at)), logged: today(), loopStatus: r.status || '' }, r.key) } catch (e) { msg.textContent = e.message } }
+    const right = h('div', null,
+      h('div', { class: 'lbl', text: 'Loop' }),
+      r.loop?.error ? h('p', { class: 'muted', text: r.brand === 'SER' ? 'Serentia Loop is not connected yet (needs the Serentia Loop token).' : `Could not check Loop (${r.loop.error}).` })
+        : !subs.length ? h('p', { class: 'muted', text: r.loop?.checking ? 'Checking…' : 'No subscription found for this customer.' })
+        : h('div', { class: 'list' }, subs.map((s) => h('div', { class: 'it' }, h('div', null, h('b', { text: s.status.toLowerCase() }), s.id === r.loop.matchId ? h('span', { class: 'tag good', text: 'this order' }) : null, h('div', { class: 'm', text: `Loop #${s.id}${s.next && s.status === 'ACTIVE' ? ' · next billing ' + new Date(s.next * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}` })),
+          s.link ? ext(s.link, 'Open in Loop', 'btn sm') : h('button', { class: 'btn ghost sm', text: 'Set the Loop link', onclick: () => { state.view = 'subs'; render(); const i = $('#loopurl'); if (i) i.focus() } })))),
+      h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Log the reason (for the weekly and monthly report)' }),
+      h('div', { class: 'reasonbox', style: 'display:grid;gap:6px' }, reason, note, h('div', { class: 'actions' }, h('button', { class: 'btn sm', text: r.logged ? 'Update' : 'Log reason', onclick: logIt }), msg)))
+    return h('div', { class: 'tdetail' }, left, right)
+  }
+  function loopLinkSetup() {
+    const input = h('input', { id: 'loopurl', placeholder: 'https://…', style: 'flex:1;min-width:220px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--surface)' })
+    const msg = h('span', { class: 'note', style: 'margin:0' })
+    const go = async () => {
+      const v = input.value.trim()
+      const ids = (state.subs?.rows || []).flatMap((r) => r.loop?.subs?.map((s) => s.id) || []).filter(Boolean)
+      const hit = ids.find((id) => v.includes(id))
+      const nums = v.match(/\d{5,}/g) || []
+      const id = hit || nums[nums.length - 1]
+      if (!/^https:\/\//.test(v) || !id) { msg.textContent = 'Paste the full address of one subscription page in Loop.'; return }
+      try { state.settings = await api('/api/om/settings', { method: 'POST', body: { loopUrl: v.replace(id, '{id}') } }); msg.textContent = 'Saved.'; loadSubs(false) } catch (e) { msg.textContent = e.message }
+    }
+    return h('div', { class: 'banner', style: 'flex-wrap:wrap' }, h('span', null, h('b', { text: 'One-time setup for "Open in Loop": ' }), 'open any subscription in Loop, copy the address bar and paste it here.'), input, h('button', { class: 'btn sm', text: 'Save', onclick: go }), msg)
+  }
+  function reasonReport() {
+    const L = (state.items?.sublog || []).filter((l) => inPeriod(l.logged, state.repP))
+    const by = {}
+    for (const l of L) { const k = `${l.action === 'cancel' ? 'Cancel' : 'Pause'}: ${l.reason}`; by[k] = (by[k] || 0) + 1 }
+    const e = Object.entries(by).sort((a, b) => b[1] - a[1])
+    const mx = Math.max(1, ...e.map((x) => x[1]))
+    const csv = () => download('subscription-reasons.csv', [['Requested', 'Logged', 'Order', 'Customer', 'Action', 'Reason', 'Detail', 'Loop status'], ...(state.items?.sublog || []).map((l) => [l.requested, l.logged, l.order, l.customer, l.action, l.reason, l.note, l.loopStatus])])
+    return section('Why they pause or cancel', `${L.length} logged ${state.repP === 'week' ? 'this week' : 'this month'}`, h('span', { class: 'seg' }, [['week', 'This week'], ['month', 'This month']].map(([p, l]) => h('button', { 'aria-pressed': String(state.repP === p), text: l, onclick: () => { state.repP = p; render() } }))),
+      h('div', { class: 'card' }, e.length ? h('div', { class: 'hbars' }, e.map(([k, v]) => h('div', { class: 'hbar' }, h('span', { class: 'n', title: k, text: k }), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(v / mx) * 100}%;background:var(--s2)` })), h('span', { class: 'v', text: String(v) })))) : h('div', { class: 'empty', text: 'Log a reason on each request and the totals appear here.' }),
+        h('div', { class: 'row-actions' }, h('button', { class: 'btn ghost sm', text: 'Download all (CSV)', onclick: csv }))))
+  }
+
+  // ---------- Fulfilment ----------
+  function ordLink(name) { return h('a', { class: 'ord', text: name, onclick: () => openOrder(name) }) }
+  async function openOrder(name) {
+    state.order = { name, loading: true }; render()
+    try { state.order = await api('/api/om/order?name=' + encodeURIComponent(name)) } catch (e) { state.order = { name, error: e.message } }
+    render()
+  }
+  function orderPop() {
+    const o = state.order
+    const close = () => { state.order = null; render() }
+    const body = o.loading ? h('p', { class: 'muted', text: 'Loading from Shopify…' }) : o.error ? h('p', { class: 'muted', text: o.error })
+      : h('div', null,
+        h('dl', { class: 'kv' },
+          h('dt', { text: 'Placed' }), h('dd', { text: fmtWhen(o.createdAt) }), h('dt', { text: 'Customer' }), h('dd', { text: `${o.customer || '–'}${o.email ? ' · ' + o.email : ''}` }),
+          h('dt', { text: 'Ship to' }), h('dd', { text: o.shipTo || '–' }), h('dt', { text: 'Payment' }), h('dd', { text: `${String(o.financial || '').toLowerCase().replace(/_/g, ' ')} · ${money(o.total)}${o.refunded ? ' · refunded ' + money(o.refunded) : ''}` }),
+          h('dt', { text: 'Fulfilment' }), h('dd', { text: String(o.fulfilment || '').toLowerCase().replace(/_/g, ' ') }),
+          h('dt', { text: 'Items' }), h('dd', null, o.items.map((i) => h('div', { text: `${i.qty} × ${i.title}${i.variant ? ' (' + i.variant + ')' : ''}` }))),
+          h('dt', { text: 'Tracking' }), h('dd', null, o.fulfillments.length ? o.fulfillments.map((f) => h('div', null, `${f.status || ''} · ${fmtWhen(f.at)} `, f.tracking.map((t) => (t.url ? h('a', { href: t.url, target: '_blank', rel: 'noopener', text: `${t.company || ''} ${t.number || ''}` }) : `${t.company || ''} ${t.number || ''}`)))) : 'None yet'),
+          o.tags?.length ? [h('dt', { text: 'Tags' }), h('dd', { text: o.tags.join(', ') })] : null,
+          o.note ? [h('dt', { text: 'Note' }), h('dd', { text: o.note })] : null),
+        h('div', { class: 'row-actions' }, ext(o.link, 'Open in Shopify'), h('button', { class: 'btn sm', text: 'Write to Zendrop', onclick: () => { zendrop.order = o.name; zendrop.paid = (o.createdAt || '').slice(0, 10); state.order = null; setView('fulfil'); setTimeout(() => { const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 50) } })))
+    return h('div', { class: 'order-pop' }, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'panel' }, h('div', { class: 'card-head' }, h('h2', { style: 'font-size:18px', text: o.name || 'Order' }), h('div', { class: 'tools' }, h('button', { class: 'icon-btn', 'aria-label': 'Close', text: '×', onclick: close }))), body))
+  }
+  const zendrop = { order: '', paid: '', issue: 'Not fulfilled', cb: false }
+  function zText() {
+    const ask = { 'Not fulfilled': 'Please fulfil it today and send the tracking number.', 'No tracking uploaded': 'Please upload the tracking number today.', 'Tracking not moving': 'Please open a trace with the carrier and tell us where the parcel is.', 'Wrong item sent': 'Please send the correct item and confirm the new tracking.', Damaged: 'Please send a replacement and confirm the new tracking.' }[zendrop.issue]
+    const paid = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
+    return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. Problem: ${zendrop.issue.toLowerCase()}.\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
+  }
+  function fulfilView() {
+    const f = state.desk?.fulfilment
+    if (!f) return h('div', null, errBox('desk', 'Could not load orders'), h('div', { class: 'empty', text: 'Loading orders…' }))
+    if (f.error) return h('div', { class: 'banner', text: 'Orders: ' + f.error })
+    const tbl = (rows, cols) => h('div', { class: 'scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, cols.map(([l, , n]) => h('th', { class: n ? 'num' : null, text: l })))), h('tbody', null, rows.map((r) => h('tr', null, cols.map(([, fn, n]) => h('td', { class: n ? 'num' : null }, fn(r))))))))
+    const zBtn = (r, issue) => h('button', { class: 'tbtn', text: 'Zendrop', onclick: () => { zendrop.order = r.name; zendrop.paid = String(r.at).slice(0, 10); zendrop.issue = issue; render(); const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) } })
+    const out = h('textarea', { id: 'zout', class: 'box', style: 'min-height:170px', value: zText() })
+    const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
+    const zo = h('input', { value: zendrop.order, oninput: (e) => { zendrop.order = e.target.value; out.value = zText() } })
+    const zp = h('input', { type: 'date', value: zendrop.paid, oninput: (e) => { zendrop.paid = e.target.value; out.value = zText() } })
+    const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
+    const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; out.value = zText() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
+    const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Sharmaine, Rachel or Roman at Zendrop.' })
+    return h('div', null,
+      h('div', { class: 'kpis section' }, tile('New orders, last 24h', String(f.recent.filter((r) => r.ageH <= 24).length), `${f.recent.length} in 48 hours`), tile('Paid 24h+, no tracking', String(f.noTracking.length), 'send these to Zendrop', f.noTracking.length > 0), tile('In transit 15+ days', String(f.stuck.length), 'ask for a carrier trace', f.stuck.length > 0), tile('Orders synced', fmtWhen(f.lastOrderUpdate), 'from Shopify, every 10 min'), tile('Serentia', '–', 'needs the Serentia Shopify app')),
+      section('Paid more than 24 hours ago, no tracking', 'The 24-hour rule. Oldest first. Click an order for the full detail.', null,
+        h('div', { class: 'card' }, f.noTracking.length ? tbl(f.noTracking, [['Order', (r) => ordLink(r.name)], ['Placed', (r) => fmtWhen(r.at)], ['Waiting', (r) => h('span', { class: 'sla ' + (r.ageH > 72 ? 'bad' : 'warn'), text: ageTxt(r.ageH) })], ['Status', (r) => (r.fulfilledAt ? 'Fulfilled, no tracking' : String(r.status || '').toLowerCase().replace(/_/g, ' '))], ['Units', (r) => String(r.units), 1], ['', (r) => zBtn(r, r.fulfilledAt ? 'No tracking uploaded' : 'Not fulfilled')]]) : h('div', { class: 'empty', text: 'Every paid order from more than 24 hours ago has tracking.' }))),
+      section('Stuck in transit', 'Shipped 15 to 60 days ago and not delivered.', null,
+        h('div', { class: 'card' }, f.stuck.length ? tbl(f.stuck.slice(0, 40), [['Order', (r) => ordLink(r.name)], ['Shipped', (r) => `${r.daysInTransit} days ago`], ['Carrier', (r) => `${r.carrier || '–'} ${r.tracking || ''}`], ['Country', (r) => r.country || '–'], ['Last status', (r) => String(r.shipping || '').toLowerCase().replace(/_/g, ' ')], ['', (r) => zBtn(r, 'Tracking not moving')]]) : h('div', { class: 'empty', text: 'Nothing stuck.' }))),
+      section('New orders', 'Last 48 hours. Click any order to see everything without opening Shopify.', null,
+        h('div', { class: 'card' }, f.recent.length ? tbl(f.recent.slice(0, 60), [['Order', (r) => ordLink(r.name)], ['Placed', (r) => fmtWhen(r.at)], ['Type', (r) => (r.renewal ? 'Renewal' : r.subscription ? 'New subscription' : 'One-off')], ['Payment', (r) => String(r.financial || '').toLowerCase().replace(/_/g, ' ')], ['Fulfilment', (r) => (r.tracking ? 'Tracking added' : String(r.status || '').toLowerCase().replace(/_/g, ' '))], ['Total', (r) => money(r.total), 1]]) : h('div', { class: 'empty', text: 'No orders in the last 48 hours.' }))),
+      section('Message for Zendrop', 'Pick an order above, or fill it in.', null,
+        h('div', { class: 'card' }, h('div', { class: 'form-grid' }, field('Order', zo), field('Paid on', zp), field('Problem', zi), field('Chargeback open', zc)), h('div', { style: 'margin-top:10px' }, out),
+          h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', text: 'Copy message', onclick: async () => { try { await navigator.clipboard.writeText(out.value); copyMsg.textContent = 'Copied.' } catch { out.select(); copyMsg.textContent = 'Press Ctrl+C to copy.' } } }), copyMsg))))
+  }
+
+  // ---------- Chargebacks & CS ----------
+  function riskView() {
+    const rates = state.desk?.rates
+    const risk = state.desk?.risk
+    const cur = rates?.current
+    const dr = cur?.disputeRate
+    const kmsgs = (state.subs?.messages || []).filter((m) => RISK.test(m.text))
+    const cases = (state.items?.case || []).slice().sort((a, b) => (a.status !== 'open') - (b.status !== 'open') || String(a.due || '9').localeCompare(b.due || '9'))
+    const order = h('input', { placeholder: '#INN…', required: true }), amt = h('input', { type: 'number', step: '0.01' }), reason = h('select', null, ['Not received', 'Not as described', 'Fraudulent / unrecognised', 'Subscription cancelled', 'Credit not processed', 'Other'].map((x) => h('option', { text: x }))), due = h('input', { type: 'date' }), root = h('input', { placeholder: 'Why it happened' }), fix = h('input', { placeholder: 'So it never repeats' })
+    const addCase = async (e) => { e.preventDefault(); await save('case', { order: order.value, amount: amt.value, reason: reason.value, due: due.value, root: root.value, fix: fix.value, status: 'open', opened: today() }) }
+    const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
+    const text = h('textarea', { class: 'box', placeholder: 'Write to Kashif in ClickUp…' })
+    const sendMsg = h('span', { class: 'note', style: 'margin:0' })
+    let armed = false
+    const sendBtn = h('button', { class: 'btn sm', text: 'Send to Kashif' })
+    sendBtn.onclick = async () => {
+      if (!text.value.trim()) return
+      if (!armed) { armed = true; sendBtn.textContent = 'Confirm: send now'; sendBtn.classList.add('danger'); return }
+      sendBtn.disabled = true; sendMsg.textContent = 'Sending…'
+      try { await api('/api/om/kashif', { method: 'POST', body: { text: text.value } }); text.value = ''; sendMsg.textContent = 'Sent in ClickUp.' } catch (e) { sendMsg.textContent = 'Not confirmed: ' + e.message + '. Check the DM before sending again.' }
+      armed = false; sendBtn.disabled = false; sendBtn.textContent = 'Send to Kashif'; sendBtn.classList.remove('danger')
+    }
+    text.oninput = () => { armed = false; sendBtn.textContent = 'Send to Kashif'; sendBtn.classList.remove('danger') }
+    return h('div', null,
+      h('div', { class: 'decision hero' },
+        h('div', null, h('div', { class: 'q', text: 'InnaDerm dispute rate, this month' }), h('div', { class: 'now', text: dr == null ? '–' : pct(dr) }), h('div', { class: 'nowsub', text: dr == null ? (rates?.error || 'Waiting for the KPI history to sync on Innaderm Ops.') : `${cur.disputes} disputes on ${cur.orders} paid orders. Shopify holds payouts at 1%: every chargeback gets a case below.` })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Last month' }), h('div', { class: 'v', text: pct(rates?.previous?.disputeRate) }), h('div', { class: 's', text: rates?.previous ? `${rates.previous.disputes} disputes` : '' })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Risky emails waiting' }), h('div', { class: 'v', style: Array.isArray(risk) && risk.some((x) => x.waiting) ? 'color:#ff8f7d' : null, text: Array.isArray(risk) ? String(risk.filter((x) => x.waiting).length) : '–' }), h('div', { class: 's', text: 'dispute, legal or reaction' })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Open cases' }), h('div', { class: 'v', text: String(cases.filter((c) => c.status === 'open').length) }), h('div', { class: 's', text: `${cases.filter((c) => !c.root).length} without a root cause` }))),
+      h('div', { class: 'grid section' },
+        h('div', { class: 'card c6' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Risky support emails' }), h('div', { class: 'hint', text: 'Last 30 days. Waiting on us first. Escalate the same day.' }))),
+          !Array.isArray(risk) ? h('div', { class: 'empty', text: risk?.error || 'Loading…' }) : risk.length ? h('div', { class: 'list' }, risk.map((x) => h('div', { class: 'it' }, h('div', null, h('a', { href: x.link, target: '_blank', rel: 'noopener', text: x.customer || x.subject }), x.flags.map((fl) => h('span', { class: 'tag bad', text: fl })), x.waiting ? h('span', { class: 'tag warn', text: 'waiting on us' }) : null, h('div', { class: 'm', text: x.said })), h('span', { class: 'age' + (x.waiting && x.ageH > 24 ? ' bad' : ''), text: ageTxt(x.ageH) })))) : h('div', { class: 'empty', text: 'No risky emails in 30 days.' })),
+        h('div', { class: 'card c6' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Risk words in Kashif\'s messages' }), h('div', { class: 'hint', text: 'Last 14 days of the DM.' }))),
+          kmsgs.length ? kmsgs.map((m) => h('div', { class: 'k-msg' }, h('span', { class: 'who', text: m.fromKashif ? 'Kashif' : 'You' }), h('span', { class: 'when', text: fmtWhen(m.at) }), h('div', { text: m.text }))) : h('div', { class: 'empty', text: state.subs ? 'None.' : 'Loading…' }),
+          h('div', { class: 'lbl', style: 'margin-top:14px;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em', text: 'Message Kashif' }), text, h('div', { class: 'row-actions' }, sendBtn, sendMsg))),
+      section('Chargeback cases', 'One per chargeback: why it happened and the fix, so the same thing never costs twice.', null,
+        h('div', { class: 'card' }, cases.length ? cases.map((c) => h('div', { class: 'task' + (c.status === 'open' && c.due && dayDiff(c.due) <= 1 ? ' late' : '') },
+          h('span', { class: 'tag ' + (c.status === 'won' ? 'good' : c.status === 'lost' ? 'bad' : ''), text: c.status }),
+          h('div', null, h('div', { class: 't', text: `${c.order} · ${c.reason}${c.amount ? ' · ' + money(c.amount) : ''}` }), h('div', { class: 'm' }, c.root ? `Cause: ${c.root}` : h('b', { style: 'color:var(--bad)', text: 'No root cause yet' }), c.fix ? ` · Fix: ${c.fix}` : '')),
+          h('div', { class: 'due' }, c.due ? h('div', { text: 'Evidence ' + fmtDue(c.due) }) : null, h('select', { class: 'tbtn', onchange: (e) => save('case', { status: e.target.value }, c.id, true) }, ['open', 'evidence sent', 'won', 'lost'].map((s) => h('option', { text: s, selected: s === c.status })))))) : h('div', { class: 'empty', text: 'No cases yet. Open one for every chargeback, even small ones.' })),
+        h('form', { class: 'card form-grid', style: 'margin-top:12px', onsubmit: addCase }, field('Order', order), field('Amount ($)', amt), field('Dispute reason', reason), field('Evidence due', due), field('Root cause', root), field('Fix', fix), h('button', { class: 'btn', text: 'Open case' }))))
+  }
+
+  // ---------- Refunds ----------
+  function download(name, rows) {
+    const csv = rows.map((r) => r.map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n')
+    const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: name })
+    document.body.append(a); a.click(); a.remove()
+  }
+  function moneyView() {
+    const all = (state.items?.refund || []).slice().sort((a, b) => String(b.date).localeCompare(a.date))
+    const R = all.filter((r) => inPeriod(r.date, state.refP))
+    const total = R.reduce((s, r) => s + (Number(r.amount) || 0), 0)
+    const by = {}; R.forEach((r) => { by[r.reason] = (by[r.reason] || 0) + 1 })
+    const e = Object.entries(by).sort((a, b) => b[1] - a[1]); const mx = Math.max(1, ...e.map((x) => x[1]))
+    const rates = state.desk?.rates?.current
+    const f = {}
+    const inp = (k, props) => (f[k] = h(props.tag || 'input', props, ...(props.opts || []).map((o) => h('option', { text: o }))))
+    const field = (l, k, props) => h('div', { class: 'field' }, h('label', { text: l }), inp(k, props))
+    const add = async (ev) => { ev.preventDefault(); await save('refund', { date: f.date.value, brand: f.brand.value, order: f.order.value, type: f.type.value, amount: f.amount.value, reason: f.reason.value, rule: f.rule.value, by: f.by.value, note: f.note.value }) }
+    return h('div', null,
+      h('div', { class: 'kpis section' }, tile(state.refP === 'week' ? 'Refunded this week' : state.refP === 'month' ? 'Refunded this month' : 'Refunded, all logged', money(total), `${R.length} refunds and replacements`), tile('Shopify refund rate', pct(rates?.refundRate), 'InnaDerm this month, target under 2%', rates?.refundRate > 2), tile('Replacements', rates ? String(rates.replacements) : '–', 'InnaDerm this month'), tile('Logged by you', String(all.filter((r) => r.by === 'Khethiwe').length), 'all time'), tile('Top reason', e[0]?.[0] || '–', e[0] ? `${e[0][1]} this period` : '')),
+      section('Log a refund or replacement', 'Every one, with the reason and the matrix rule (R1 to R17).', null,
+        h('form', { class: 'card form-grid', onsubmit: add }, field('Date', 'date', { type: 'date', value: today(), required: true }), field('Brand', 'brand', { tag: 'select', opts: ['InnaDerm', 'Serentia'] }), field('Order', 'order', { required: true, placeholder: '#INN…' }), field('Type', 'type', { tag: 'select', opts: ['Full refund', 'Partial refund', 'Replacement'] }), field('Amount ($)', 'amount', { type: 'number', step: '0.01', required: true }), field('Reason', 'reason', { tag: 'select', opts: REF_REASONS }), field('Matrix rule', 'rule', { placeholder: 'R4' }), field('Approved by', 'by', { tag: 'select', opts: ['Khethiwe', 'Calvin'] }), field('Details', 'note', {}), h('button', { class: 'btn', text: 'Log it' }))),
+      section('The log', null, h('span', { class: 'seg' }, [['week', 'This week'], ['month', 'This month'], ['all', 'All']].map(([p, l]) => h('button', { 'aria-pressed': String(state.refP === p), text: l, onclick: () => { state.refP = p; render() } }))),
+        h('div', { class: 'grid' },
+          h('div', { class: 'card c4' }, h('h3', { text: 'By reason' }), e.length ? h('div', { class: 'hbars', style: 'margin-top:10px' }, e.map(([k, v]) => h('div', { class: 'hbar' }, h('span', { class: 'n', title: k, text: k }), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(v / mx) * 100}%` })), h('span', { class: 'v', text: String(v) })))) : h('div', { class: 'empty', text: 'Nothing logged in this period.' })),
+          h('div', { class: 'card c8 scrollx' }, R.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Date', 'Order', 'Type', 'Reason', 'Rule', 'By', 'Amount'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))), h('tbody', null, R.map((r) => h('tr', null, h('td', { text: r.date }), h('td', null, ordLink(r.order)), h('td', { text: r.type }), h('td', null, r.reason, r.note ? h('div', { class: 'muted', style: 'font-size:11.5px', text: r.note }) : null), h('td', { text: r.rule }), h('td', { text: r.by }), h('td', { class: 'num', text: money(r.amount) }))))) : h('div', { class: 'empty', text: 'No refunds logged in this period.' }),
+            h('div', { class: 'row-actions' }, h('button', { class: 'btn ghost sm', text: 'Download all (CSV)', onclick: () => download('refund-log.csv', [['Date', 'Brand', 'Order', 'Type', 'Amount', 'Reason', 'Rule', 'Approved by', 'Details'], ...all.map((r) => [r.date, r.brand, r.order, r.type, r.amount, r.reason, r.rule, r.by, r.note])]) }))))))
+  }
+
+  // ---------- Offers ----------
+  function offersView() {
+    const os = (state.items?.offer || []).slice().sort((a, b) => String(a.start).localeCompare(b.start))
+    const name = h('input', { required: true, placeholder: 'e.g. New Year offer' }), brand = h('select', null, ['InnaDerm', 'Serentia'].map((x) => h('option', { text: x }))), start = h('input', { type: 'date', required: true }), end = h('input', { type: 'date', required: true })
+    const add = async (e) => { e.preventDefault(); await save('offer', { name: name.value, brand: brand.value, start: start.value, end: end.value, checklist: {} }) }
+    const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
+    return h('div', null,
+      section('Offers', 'Ready 7 days before the start. Red: starts within 7 days and something is not done.', null,
+        os.length ? h('div', { class: 'grid' }, os.map((o) => {
+          const ck = o.checklist || {}, n = CHECK.filter(([k]) => ck[k]).length, p = Math.round((n / CHECK.length) * 100)
+          const ds = o.start ? dayDiff(o.start) : null, de = o.end ? dayDiff(o.end) : null
+          const risk = ds != null && ds >= 0 && ds <= 7 && p < 100
+          return h('div', { class: 'card c4 offer' + (risk ? ' risk' : '') }, h('div', { class: 'card-head', style: 'margin:0' }, h('div', null, h('h3', { style: 'color:var(--ink);font-size:15px', text: o.name }), h('div', { class: 'hint', text: `${o.brand} · ${fmtDue(o.start)} to ${fmtDue(o.end)}` })), h('span', { class: 'tag ' + (de != null && de < 0 ? '' : ds != null && ds <= 0 ? 'good' : risk ? 'bad' : 'warn'), text: de != null && de < 0 ? 'Ended' : ds != null && ds <= 0 ? 'Live' : `Starts in ${ds}d` })),
+            h('div', { class: 'bar' }, h('i', { style: `width:${p}%` })), h('div', { class: 'note', style: 'margin:0', text: `${p}% ready` }),
+            CHECK.map(([k, l]) => h('label', null, h('input', { type: 'checkbox', checked: !!ck[k], onchange: (e) => save('offer', { checklist: { ...ck, [k]: e.target.checked } }, o.id, true) }), l)))
+        })) : h('div', { class: 'card empty', text: 'No offers yet. Add the next one with its start and end dates.' })),
+      section('Add an offer', 'Start and end dates go on the calendar as reminders too: ask in the Claude session.', null, h('form', { class: 'card form-grid', onsubmit: add }, field('Offer', name), field('Brand', brand), field('Starts', start), field('Ends (switch off)', end), h('button', { class: 'btn', text: 'Add offer' }))))
+  }
+
+  // ---------- Numbers ----------
+  function numbersView() {
+    const r = state.desk?.rates, cur = r?.current
+    const live = { dispute: cur ? pct(cur.disputeRate) : null, refpct: cur ? pct(cur.refundRate) : null, aov: cur?.aov ? money(cur.aov) : null }
+    const by = Object.fromEntries((state.items?.number || []).map((n) => [n.id, n]))
+    const un = tasks().filter((t) => t.area === 'Unowned SOP')
+    return h('div', null,
+      section('Calvin\'s numbers', 'Live where the system has it; type the rest in every Friday before the call.', null,
+        h('div', { class: 'card scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Number', 'Target', 'Live (this month)', 'Your figure', 'As of'].map((x) => h('th', { text: x })))),
+          h('tbody', null, NUMS.map(([k, l, t]) => { const n = by['num_' + k] || {}; return h('tr', null, h('td', null, h('b', { text: l })), h('td', { class: 'mono', text: t }), h('td', { text: live[k] || '–' }), h('td', null, h('input', { value: n.value || '', placeholder: '–', style: 'width:110px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface)', onchange: (e) => save('number', { value: e.target.value, asOf: today() }, 'num_' + k) })), h('td', null, n.asOf ? h('span', { class: 'tag' + (dayDiff(n.asOf) < -7 ? ' warn' : ''), text: fmtDue(n.asOf) }) : h('span', { class: 'muted', text: 'not set' }))) })))),
+        r?.error ? h('div', { class: 'note', text: r.error }) : null),
+      section('Written as yours, but nobody is doing them', 'Each one now has a date. Tick them off in Deadlines.', null,
+        h('div', { class: 'card' }, UNOWNED.map((u) => { const t = un.find((x) => x.title === u); return h('div', { class: 'task' + (t && t.status !== 'done' && t.due && dayDiff(t.due) < 0 ? ' late' : '') }, h('span', { class: 'tag ' + (t?.status === 'done' ? 'good' : t ? '' : 'warn'), text: t?.status === 'done' ? 'Covered' : t ? 'Dated' : 'No date' }), h('div', { class: 't', text: u }), h('div', { class: 'due', text: t ? fmtDue(t.due) : '' })) }))))
+  }
+
+  boot()
+})()

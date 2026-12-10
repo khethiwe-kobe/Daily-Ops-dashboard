@@ -15,6 +15,8 @@ const nextConfig = {
       { source: '/matric-dance', destination: '/matric-dance.html' },
       // Innaderm Ops dashboard (static app under public/innaderm).
       { source: '/innaderm', destination: '/innaderm/index.html' },
+      // OM Desk: the Operations Manager's own page (static app under public/om).
+      { source: '/om', destination: '/om/index.html' },
     ]
   },
   async headers() {
@@ -25,6 +27,8 @@ const nextConfig = {
     return [
       { source: '/innaderm', headers: [{ key: 'Content-Security-Policy', value: frame }] },
       { source: '/innaderm/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }] },
+      { source: '/om', headers: [{ key: 'Content-Security-Policy', value: frame }] },
+      { source: '/om/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }] },
     ]
   },
 }
