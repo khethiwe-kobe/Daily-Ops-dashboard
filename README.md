@@ -210,3 +210,14 @@ status, type correction, an internal note, and a reply composer.
 
 Updating the Apps Script: paste the new `scripts/innaderm-gmail-sync.gs` over
 the old one (keep the key) and run `upgrade` once.
+
+## OM Desk (`/om`)
+
+The Operations Manager's own page: `public/om/` (static, same look as `/innaderm`), APIs under `app/api/om/`, logic in `lib/om/`. Sign in with an **admin** key from Innaderm Ops; other roles are turned away.
+
+- **Subscriptions**: reads Kashif's ClickUp DM (`INNADERM_CLICKUP_TOKEN`, chat v3), parses each pause/cancel request, checks the customer in Loop (`INNADERM_LOOP_TOKEN`; Serentia needs `SERENTIA_LOOP_TOKEN`) and finds the customer's own email in the support inbox (`inn_cs_threads`), with a link to the Gmail thread. "Open in Loop" uses a link template saved once on the page (`inn_settings.om_settings.loopUrl`, contains `{id}`).
+- **Fulfilment**: paid 24h+ with no tracking, stuck in transit, new orders, order detail from Shopify, Zendrop message.
+- **Chargebacks & CS**: dispute rate from the KPI history, risky support emails, a case log, and a message box to Kashif (two clicks to send).
+- **Refunds, Offers, Deadlines, Numbers**: stored in `om_items` (one JSONB row per item). Seed tasks are generic: no customer data goes in this public repo.
+- `GET /api/om/health` (no login) says whether the ClickUp DM and Loop are reachable.
+- Optional env overrides: `OM_KASHIF_USER_ID`, `OM_KASHIF_CHANNEL_ID`, `OM_CLICKUP_WORKSPACE_ID`.
