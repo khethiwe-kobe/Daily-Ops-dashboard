@@ -211,7 +211,7 @@ status, type correction, an internal note, and a reply composer.
 Updating the Apps Script: paste the new `scripts/innaderm-gmail-sync.gs` over
 the old one (keep the key) and run `upgrade` once.
 
-## OM Desk (`/om`)
+## Operations Command Center (`/om`)
 
 The Operations Manager's own page: `public/om/` (static, same look as `/innaderm`), APIs under `app/api/om/`, logic in `lib/om/`. Sign in with an **admin** key from Innaderm Ops; other roles are turned away.
 

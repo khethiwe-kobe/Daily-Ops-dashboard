@@ -54,3 +54,7 @@ textarea.box { width: 100%; border: 1px solid var(--line); background: var(--pag
 .kv dd { margin: 0; }
 a.ord { font-weight: 500; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .scrollx { overflow-x: auto; }
+/* Long name: keep the header on one row on a laptop. */
+.top .brand .name{letter-spacing:.03em;font-size:14px}
+@media (min-width:900px){.top-in{gap:10px}}
+.top .tabs button{padding-inline:10px}
