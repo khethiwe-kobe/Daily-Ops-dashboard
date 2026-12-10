@@ -15,7 +15,7 @@ const nextConfig = {
       { source: '/matric-dance', destination: '/matric-dance.html' },
       // Innaderm Ops dashboard (static app under public/innaderm).
       { source: '/innaderm', destination: '/innaderm/index.html' },
-      // OM Desk: the Operations Manager's own page (static app under public/om).
+      // Operations Command Center: the Operations Manager's own page (static app under public/om).
       { source: '/om', destination: '/om/index.html' },
     ]
   },

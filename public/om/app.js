@@ -1,4 +1,4 @@
-/* OM Desk: the Operations Manager's own page. Plain JS, no build step.
+/* Operations Command Center: the Operations Manager's own page. Plain JS, no build step.
    Same login, look and tokens as /innaderm. Everything data-driven goes in
    with textContent / createElement, never as markup. */
 ;(() => {
@@ -155,13 +155,13 @@
   function loginView() {
     const err = h('div', { class: 'err' })
     const input = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'inn_xxxxxxxx-xxxxxxxx-…', 'aria-label': 'Access key', autofocus: true })
-    const btn = h('button', { class: 'btn', text: 'Open my desk' })
+    const btn = h('button', { class: 'btn', text: 'Open the command center' })
     const submit = async (ev) => {
       ev.preventDefault(); btn.disabled = true; err.textContent = ''
       try { const r = await api('/api/innaderm/auth/login', { method: 'POST', body: { key: input.value } }); state.token = r.token; safeSet(LS_TOKEN, r.token); state.me = { name: r.name, role: r.role }; render(); loadAll() } catch (e) { err.textContent = e.message; btn.disabled = false }
     }
     return h('div', { class: 'login' }, h('form', { class: 'box', onsubmit: submit },
-      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OM' }), h('div', null, h('div', { class: 'name', text: 'OM Desk' }), h('div', { class: 'sub', text: 'InnaDerm and Serentia operations' }))),
+      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OC' }), h('div', null, h('div', { class: 'name', text: 'Operations Command Center' }), h('div', { class: 'sub', text: 'InnaDerm and Serentia operations' }))),
       h('h1', { text: 'Enter your access key' }),
       h('p', { text: 'The same admin key as Innaderm Ops. You stay signed in on this device for 90 days.' }),
       h('div', { class: 'field' }, h('label', { text: 'Access key' }), input), err, btn))
@@ -176,9 +176,9 @@
     const busy = Object.values(state.loading).some(Boolean)
     const tabs = h('div', { class: 'seg tabs', role: 'tablist' }, TABS.map(([v, l]) => h('button', { role: 'tab', 'aria-pressed': String(state.view === v), onclick: () => setView(v) }, l, badge[v] ? h('span', { class: 'n', text: String(badge[v]) }) : null)))
     return h('header', { class: 'top' }, h('div', { class: 'top-in' },
-      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OM' }), h('div', null, h('span', { class: 'name', text: 'OM Desk' }), h('span', { class: 'sub', text: ' Khethiwe' }))),
+      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OC' }), h('div', null, h('span', { class: 'name', text: 'Operations Command Center' }), )),
       tabs,
-      h('span', { class: 'pill' + (busy ? ' busy' : ''), title: 'Refresh everything', style: 'cursor:pointer', onclick: () => { loadAll() } }, h('i', { class: 'dot' }), busy ? 'Updating…' : 'Live · refresh'),
+      h('span', { class: 'pill' + (busy ? ' busy' : ''), title: 'Refresh everything', style: 'cursor:pointer', onclick: () => { loadAll() } }, h('i', { class: 'dot' }), busy ? 'Updating…' : 'Live'),
       h('div', { class: 'user' },
         h('a', { class: 'icon-btn', href: '/innaderm', title: 'Innaderm Ops', 'aria-label': 'Innaderm Ops', html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>' }),
         h('button', { class: 'icon-btn', title: 'Light / dark', 'aria-label': 'Toggle theme', onclick: toggleTheme, html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>' }))))
