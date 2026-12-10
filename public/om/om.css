@@ -63,8 +63,9 @@ a.ord { font-weight: 500; text-decoration: underline dotted; text-underline-offs
 .scrollx { overflow-x: auto; }
 /* Long name: keep the header on one row on a laptop. */
 .top .brand .name{letter-spacing:.03em;font-size:14px}
-@media (min-width:900px){.top-in{gap:10px}}
-.top .tabs button{padding-inline:10px}
+@media (min-width:900px){.top-in{gap:8px}}
+.top .tabs button{padding-inline:8px}
+.top .tabs .n{margin-left:4px}
 
 /* Subscriptions: order email, thread with Kashif */
 .kv-line { margin-top: 10px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

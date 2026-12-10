@@ -68,6 +68,8 @@
   ]
   const NUMS = [['dispute', 'InnaDerm dispute rate', 'under 1%'], ['frt', 'First response time', 'under 24h'], ['refpct', 'Refunds + replacements', 'under 2% of revenue'], ['renew', 'InnaDerm first-renewal rate', '45%'], ['cvrS', 'Serentia conversion', '2 to 2.5%'], ['cvrI', 'InnaDerm conversion', '3.5 to 4%'], ['aov', 'Average order value', 'weekly'], ['soft', 'Software spend', 'about $3,200 a month'], ['inv', 'Inventory cover', 'weekly'], ['tp', 'Trustpilot score', 'weekly']]
   const UNOWNED = ['Refund log and 2% tracking', 'Daily dispute review, evidence within 24h', 'SLA tracking (first reply)', 'Stuck-order sweeps', 'Fulfilment Health Check sheet', 'COGs and invoice reconciliation', 'Recurring Issues Log', 'Trustpilot replies', 'Facebook comments', 'Coaching Kashif with the scorecard', 'End-of-day and weekly summaries to Calvin', 'InnaDerm Zendrop sheet and SOPs']
+  // Loop admin for each store; a subscription itself opens at .../subscriptions/<Shopify subscription id>.
+  const LOOP_HOME = { INN: 'https://f4f3a5-ad.app.loopwork.co/subscriptions', SER: 'https://867eb8-4.app.loopwork.co/subscriptions' }
   const RISK = /chargeback|dispute|paypal (claim|case)|my bank|fraud|scam|lawyer|attorney|legal|\bbbb\b|reaction|rash|burn|allerg|never (arrived|received)|not received|stolen/i
 
   const state = {
@@ -316,7 +318,7 @@
     const open = state.open.has(r.key)
     const loopTag = r.brand !== 'INN' && r.loop?.error ? h('span', { class: 'tag', text: 'Serentia Loop not connected' })
       : r.loop?.error ? h('span', { class: 'tag warn', title: r.loop.error, text: 'Loop: ?' })
-      : !r.loop ? h('span', { class: 'tag warn', text: 'Customer not found' })
+      : !r.loop ? h('span', { class: 'tag warn', text: r.brand === 'SER' ? 'Serentia: search in Loop' : 'Customer not found' })
       : r.loop.checking ? h('span', { class: 'tag', text: 'Checking Loop…' })
       : r.status ? h('span', { class: 'tag ' + (r.done ? 'good' : r.status === 'ACTIVE' ? 'bad' : 'warn'), text: 'Loop: ' + r.status.toLowerCase() }) : h('span', { class: 'tag warn', text: r.loop.subs.length ? `${r.loop.subs.length} subscriptions` : 'No subscription in Loop' })
     const sum = h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { open ? state.open.delete(r.key) : state.open.add(r.key); render() } },
@@ -341,7 +343,7 @@
   function kashifThread(r) {
     const th = Array.isArray(r.thread) ? r.thread : []
     const box = h('textarea', { id: 'reply-' + r.key, class: 'box', style: 'min-height:70px', placeholder: 'Reply to Kashif in this request\'s thread…', value: state.drafts[r.key] || '' })
-    const msg = h('span', { class: 'note', style: 'margin:0' })
+    const msg = h('span', { class: 'msg' })
     const send = h('button', { class: 'btn sm', text: 'Reply in his thread' })
     let armed = false
     const disarm = () => { armed = false; send.textContent = 'Reply in his thread'; send.classList.remove('danger') }
@@ -371,15 +373,20 @@
   function doneBar(r) {
     const verb = r.ask === 'cancel' ? 'cancelled' : 'paused'
     if (r.toldKashif) return h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: 'Kashif told' }), ` ${fmtWhen(r.toldKashif)}: ${verb} in Loop.`)
-    if (!r.done) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `Loop still shows ${r.status ? r.status.toLowerCase() : 'no matching subscription'}. Once you've ${verb} it in Loop, re-check, then tell Kashif in one click.` }), h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }))
-    const msg = h('span', { class: 'note', style: 'margin:0' })
+    const unverifiable = r.brand === 'SER' || !r.loop || r.loop.error || !(r.loop.subs || []).length
+    if (!r.done && !unverifiable) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `Loop still shows ${r.status ? r.status.toLowerCase() : 'no matching subscription'}. Once you've ${verb} it in Loop, re-check, then tell Kashif in one click.` }), h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }))
+    const msg = h('span', { class: 'msg' })
     const btn = h('button', { class: 'btn sm', text: `Done: tell Kashif it's ${verb}` })
+    // Where this page cannot see the subscription in Loop (Serentia, or no match), you confirm it yourself: two clicks.
+    let armed = !unverifiable
     btn.onclick = async () => {
+      if (!armed) { armed = true; btn.textContent = `Confirm: it's ${verb} in Loop, tell Kashif`; btn.classList.add('danger'); return }
       btn.disabled = true; msg.textContent = 'Sending…'
       const text = `Done: ${r.customer || 'the customer'} (${r.order}) is now ${verb} in Loop. Thanks Kashif`
       try { await api('/api/om/kashif', { method: 'POST', body: { text, replyTo: r.messageId, doneKey: r.key } }); r.toldKashif = Date.now(); r.thread = [...(Array.isArray(r.thread) ? r.thread : []), { id: 'local' + Date.now(), at: Date.now(), fromKashif: false, text }]; render(); loadPart('items', '/api/om/items') }
       catch (e) { msg.textContent = 'Not confirmed: ' + e.message + '. Check ClickUp before trying again.'; btn.disabled = false }
     }
+    if (unverifiable) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `This page can't see this subscription in Loop. Once you've ${verb} it there:` }), btn, msg)
     return h('div', { class: 'donebar ready' }, h('span', { class: 'tag good', text: `Loop: ${verb}` }), btn, msg)
   }
   function subDetail(r) {
@@ -402,8 +409,8 @@
     const logIt = async () => { msg.textContent = 'Saving…'; try { await save('sublog', { order: r.order, customer: r.customer, action: r.ask, reason: reason.value, note: note.value, requested: ymd(new Date(r.at)), logged: today(), loopStatus: r.status || '' }, r.key, true) } catch (e) { msg.textContent = e.message } }
     const right = h('div', null,
       h('div', { class: 'lbl', text: 'Loop' }),
-      r.loop?.error ? h('p', { class: 'muted', text: r.brand === 'SER' ? 'Serentia Loop is not connected yet (needs the Serentia Loop token).' : `Could not check Loop (${r.loop.error}).` })
-        : !subs.length ? h('p', { class: 'muted', text: r.loop?.checking ? 'Checking…' : 'No subscription found for this customer.' })
+      r.loop?.error || !r.loop || (!subs.length && !r.loop.checking) ? h('div', { class: 'list' }, h('div', { class: 'it' }, h('div', null, h('b', { text: r.loop?.error ? (r.brand === 'SER' ? 'Serentia is not connected to this page yet' : 'Could not check Loop') : !r.loop ? 'Customer not found automatically' : 'No subscription found for this customer' }), h('div', { class: 'm', text: `Open ${r.brand === 'SER' ? 'Serentia' : 'InnaDerm'} Loop and search for ${r.customer || r.order}.` })), ext(LOOP_HOME[r.brand], `Open ${r.brand === 'SER' ? 'Serentia' : 'InnaDerm'} Loop`, 'btn sm')))
+        : !subs.length ? h('p', { class: 'muted', text: 'Checking…' })
         : h('div', { class: 'list' }, subs.map((s) => h('div', { class: 'it' }, h('div', null, h('b', { text: s.status.toLowerCase() }), s.id === r.loop.matchId ? h('span', { class: 'tag good', text: 'this order' }) : null, h('div', { class: 'm', text: `Loop #${s.id}${s.next && s.status === 'ACTIVE' ? ' · next billing ' + new Date(s.next * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}` })),
           s.link ? ext(s.link, 'Open in Loop', 'btn sm') : h('span', { class: 'muted', style: 'font-size:12px', text: 'No Loop link' })))),
       h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Log the reason (for the weekly and monthly report)' }),
