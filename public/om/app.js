@@ -66,6 +66,12 @@
     [5, 'Fri', 'Review, weekly report, Calvin call 15:00', 'Done at 17:00'],
     [6, 'Sat', 'Catch-up and plan next week', '3 hours, 09:00 to 12:00'],
   ]
+  const BN = { INN: 'InnaDerm', SER: 'Serentia' }
+  const RULES = ['R1 Not shipped, cancel', 'R2 In transit, slow', 'R3 Lost', 'R4 Delivered, not found', 'R5 Wrong or damaged', 'R6 Changed mind', 'R7 Reaction', 'R8 90-day guarantee', 'R9 Cancel subscription', 'R10 Renewal after cancel', 'R11 Forgot to cancel', 'R12 Chargeback threatened', 'R13 Dispute filed', 'R14 Double or wrong charge', 'R15 Fraud', 'R16 Address problem', 'R17 EU 14 days', 'Outside matrix (Calvin)']
+  const NUMS_BY = {
+    INN: [['dispute', 'Dispute rate', 'under 1%'], ['frt', 'First response time', 'under 24h'], ['refpct', 'Refunds + replacements', 'under 2% of revenue'], ['renew', 'First-renewal rate', '45%'], ['cvrI', 'Conversion', '3.5 to 4%'], ['aov', 'Average order value', 'weekly'], ['soft', 'Software spend (both brands)', 'about $3,200 a month'], ['inv', 'Inventory cover', 'weekly'], ['tp', 'Trustpilot score', 'weekly']],
+    SER: [['dispute', 'Dispute rate', 'under 1%'], ['frt', 'First response time', 'under 24h'], ['refpct', 'Refunds + replacements', 'under 2% of revenue'], ['cvrS', 'Conversion', '2 to 2.5%'], ['aov', 'Average order value', 'weekly'], ['soft', 'Software spend (both brands)', 'about $3,200 a month'], ['inv', 'Inventory cover', 'weekly'], ['tp', 'Trustpilot score', 'weekly']],
+  }
   const NUMS = [['dispute', 'InnaDerm dispute rate', 'under 1%'], ['frt', 'First response time', 'under 24h'], ['refpct', 'Refunds + replacements', 'under 2% of revenue'], ['renew', 'InnaDerm first-renewal rate', '45%'], ['cvrS', 'Serentia conversion', '2 to 2.5%'], ['cvrI', 'InnaDerm conversion', '3.5 to 4%'], ['aov', 'Average order value', 'weekly'], ['soft', 'Software spend', 'about $3,200 a month'], ['inv', 'Inventory cover', 'weekly'], ['tp', 'Trustpilot score', 'weekly']]
   const UNOWNED = ['Refund log and 2% tracking', 'Daily dispute review, evidence within 24h', 'SLA tracking (first reply)', 'Stuck-order sweeps', 'Fulfilment Health Check sheet', 'COGs and invoice reconciliation', 'Recurring Issues Log', 'Trustpilot replies', 'Facebook comments', 'Coaching Kashif with the scorecard', 'End-of-day and weekly summaries to Calvin', 'InnaDerm Zendrop sheet and SOPs']
   // Loop admin for each store; a subscription itself opens at .../subscriptions/<Shopify subscription id>.
@@ -76,7 +82,7 @@
     token: safeGet(LS_TOKEN), me: null, denied: null,
     view: TABS.some(([v]) => v === location.hash.slice(1)) ? location.hash.slice(1) : (TABS.some(([v]) => v === safeGet(LS_VIEW)) ? safeGet(LS_VIEW) : 'today'),
     items: null, desk: null, subs: null, settings: {}, errors: {}, loading: {},
-    subQ: 'open', subSearch: '', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
+    subQ: 'open', subSearch: '', brand: safeGet('om.brand') === 'SER' ? 'SER' : 'INN', shop: { INN: {}, SER: {} }, access: null, rateP: 'month', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
   }
   function safeGet(k) { try { return localStorage.getItem(k) } catch { return null } }
   function safeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
@@ -107,6 +113,7 @@
   const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   const parseYmd = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d) }
   const today = () => ymd(new Date())
+  const dayOf = (iso) => ymd(new Date(iso))
   const dayDiff = (s) => Math.round((parseYmd(s) - parseYmd(today())) / 864e5)
   const fmtDue = (s) => { if (!s) return 'No date'; const n = dayDiff(s); const d = parseYmd(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n < 0 ? `${d} · ${-n}d late` : d }
   const fmtWhen = (t) => { if (!t) return '–'; const x = new Date(t); return x.toDateString() === new Date().toDateString() ? x.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : x.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }
@@ -138,6 +145,7 @@
 
   async function boot() {
     applyTheme()
+    document.documentElement.dataset.brand = state.brand
     if (state.token || document.cookie.includes('inn_session')) { try { state.me = await api('/api/innaderm/auth/me') } catch { state.me = null } }
     render()
     if (state.me) loadAll()
@@ -145,15 +153,51 @@
   async function loadAll() {
     if (state.me.role !== 'admin') { state.denied = true; render(); return }
     loadPart('items', '/api/om/items')
-    loadPart('desk', '/api/om/desk')
+    loadPart('desk', '/api/om/desk').then(syncShopify)
     loadPart('settings', '/api/om/settings')
     loadSubs(false)
+    loadAccess()
+    loadBrand(state.brand, true)
   }
+  // Live Shopify parts, per brand. Views call need() for what they show.
+  async function loadShop(part, brand, force, period) {
+    const key = part === 'rates' ? 'rates_' + (period || state.rateP) : part
+    const lk = `shop_${brand}_${key}`
+    if (state.loading[lk] || (!force && state.shop[brand][key])) return
+    state.loading[lk] = true; render()
+    try { state.shop[brand][key] = await api(`/api/om/shop?brand=${brand}&part=${part}${part === 'rates' ? '&period=' + (period || state.rateP) : ''}`); state.errors[lk] = null }
+    catch (e) { state.errors[lk] = e.message }
+    state.loading[lk] = false; render()
+  }
+  const need = (part, period) => { const b = state.brand, key = part === 'rates' ? 'rates_' + period : part; if (!state.shop[b][key] && !state.loading[`shop_${b}_${key}`] && !state.errors[`shop_${b}_${key}`]) setTimeout(() => loadShop(part, b, false, period), 0) }
+  function loadBrand(b, force) { loadShop('fulfil', b, force); loadShop('rates', b, force, 'month'); loadShop('offers', b, force) }
+  async function loadAccess() {
+    try { state.access = (await api('/api/om/shop?part=access')).brands; state.errors.access = null } catch (e) { state.errors.access = e.message }
+    render(); loadPart('items', '/api/om/items')
+  }
+  function setBrand(b) { state.brand = b; safeSet('om.brand', b); document.documentElement.dataset.brand = b; render(); loadBrand(b) }
+  setInterval(() => { if (state.me && document.visibilityState === 'visible' && state.me.role === 'admin') { const b = state.brand; ['fulfil', 'offers'].forEach((p) => loadShop(p, b, true)); loadShop('rates', b, true, state.rateP) } }, 10 * 60e3)
   async function loadPart(key, url) {
     state.loading[key] = true; render()
     try { state[key] = await api(url); state.errors[key] = null } catch (e) { state.errors[key] = e.message }
     state.loading[key] = false; render()
   }
+  // Orders only update when something asks Shopify for them, so this page does it
+  // itself: on load and every 10 minutes while open. Errors show on the Fulfilment tab.
+  let lastSync = 0
+  async function syncShopify() {
+    if (state.syncing || Date.now() - lastSync < 9 * 60e3) return
+    state.syncing = true; lastSync = Date.now(); render()
+    try {
+      let r = null
+      for (let i = 0; i < 15; i++) { r = await api('/api/innaderm/sync', { method: 'POST' }); if (r.complete || r.error || r.configured === false) break }
+      state.syncError = r?.configured === false ? 'Shopify is not connected on the site.' : r?.error || null
+      if (!state.syncError) state.syncedAt = Date.now()
+      state.desk = await api('/api/om/desk'); state.errors.desk = null
+    } catch (e) { state.syncError = e.message }
+    state.syncing = false; render()
+  }
+  setInterval(() => { if (state.me && document.visibilityState === 'visible') syncShopify() }, 60e3)
   let subTries = 0
   async function loadSubs(fresh) {
     state.loading.subs = true; render()
@@ -173,12 +217,12 @@
   const openTasks = () => tasks().filter((t) => t.status !== 'done')
   const stalled = (t) => t.status === 'doing' && t.startedAt && Date.now() - t.startedAt > 5 * 864e5
   function counts() {
-    const rows = state.subs?.rows || []
-    const f = state.desk?.fulfilment
+    const rows = (state.subs?.rows || []).filter((r) => r.brand === state.brand)
+    const f = state.shop[state.brand].fulfil
     return {
       subsOpen: rows.filter((r) => !r.done).length, subsLate: rows.filter((r) => r.breach).length,
       late: openTasks().filter((t) => t.due && dayDiff(t.due) < 0).length, stalled: openTasks().filter(stalled).length,
-      noTracking: f?.noTracking?.length ?? null, risky: Array.isArray(state.desk?.risk) ? state.desk.risk.filter((x) => x.waiting).length : null,
+      noTracking: f?.unshipped?.length ?? null, risky: state.brand === 'INN' && Array.isArray(state.desk?.risk) ? state.desk.risk.filter((x) => x.waiting).length : null,
     }
   }
 
@@ -224,6 +268,7 @@
     const tabs = h('div', { class: 'seg tabs', role: 'tablist' }, TABS.map(([v, l]) => h('button', { role: 'tab', 'aria-pressed': String(state.view === v), onclick: () => setView(v) }, l, badge[v] ? h('span', { class: 'n', text: String(badge[v]) }) : null)))
     return h('header', { class: 'top' }, h('div', { class: 'top-in' },
       h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'OC' }), h('div', null, h('span', { class: 'name', text: 'Operations Command Center' }), )),
+      h('div', { class: 'seg brandsw', role: 'group', 'aria-label': 'Brand' }, ['INN', 'SER'].map((b) => h('button', { class: 'b-' + b, 'aria-pressed': String(state.brand === b), onclick: () => setBrand(b) }, BN[b]))),
       tabs,
       h('span', { class: 'pill' + (busy ? ' busy' : ''), title: 'Refresh everything', style: 'cursor:pointer', onclick: () => { loadAll() } }, h('i', { class: 'dot' }), busy ? 'Updating…' : 'Live'),
       h('div', { class: 'user' },
@@ -233,6 +278,16 @@
 
   const section = (title, why, right, ...body) => h('section', { class: 'section' }, h('div', { class: 'sec-head' }, h('h2', { text: title }), why ? h('span', { class: 'why', text: why }) : null, right ? h('span', { class: 'right' }, right) : null), ...body)
   const errBox = (key, what) => (state.errors[key] ? h('div', { class: 'banner' }, h('span', null, h('b', { text: what + ': ' }), state.errors[key])) : null)
+  const brandBar = (what, right) => h('div', { class: 'brandbar b-' + state.brand }, h('b', { text: BN[state.brand] }), h('span', { text: what }), right ? h('span', { class: 'right' }, right) : null)
+  function accessNote(b) {
+    const a = state.access?.[b]
+    if (!a) return state.errors.access ? h('div', { class: 'banner', text: 'Could not check Shopify access: ' + state.errors.access }) : null
+    if (!a.connected) return h('div', { class: 'banner' }, h('span', null, h('b', { text: `${BN[b]} Shopify isn't connected to this page. ` }), a.error ? `Shopify said: ${a.error}. ` : `It needs its own Shopify app (store ${a.store}${a.storeAssumed ? ', assumed from the Loop link' : ''}). `, 'Logged in Deadlines as an access request.'))
+    const miss = (a.missing || []).map((s) => a.needs.find((n) => n.scope === s)).filter(Boolean)
+    if (!miss.length) return null
+    return h('div', { class: 'banner' }, h('span', null, h('b', { text: `${BN[b]} Shopify app is missing access (logged in Deadlines): ` }), miss.map((n) => `${n.scope} (${n.for})`).join('; ')))
+  }
+  const lowStatus = (s) => String(s || '').toLowerCase().replace(/_/g, ' ')
   const tile = (label, value, sub, bad) => h('div', { class: 'card tile' }, h('div', { class: 'label', text: label }), h('div', { class: 'value', style: bad ? 'color:var(--bad)' : null, text: value }), sub ? h('div', { class: 'delta' }, h('span', { class: 'muted', text: sub })) : null)
 
   // ---------- Today ----------
@@ -251,7 +306,7 @@
         h('div', { class: 'now', text: dow === 0 ? 'Rest day' : cur ? cur[2] : nxt ? 'Before the day starts' : 'Day done' }),
         h('div', { class: 'nowsub', text: dow === 0 ? 'No work on Sundays.' : cur ? `${span(cur)}${cur[4] ? ' · ' + cur[4] : ''}` : nxt ? `Next: ${nxt[2]} at ${nxt[0]}` : 'Theme today: ' + theme[2] })),
       mini('Kashif requests open', c.subsOpen, c.subsLate ? `${c.subsLate} past 24 hours` : 'none past 24 hours', c.subsLate > 0),
-      mini('No tracking after 24h', c.noTracking, 'paid InnaDerm orders', c.noTracking > 0),
+      mini('Paid 24h+, not shipped', c.noTracking, `${BN[state.brand]}, live from Shopify`, c.noTracking > 0),
       mini('Deadlines late', c.late, c.stalled ? `${c.stalled} stalled` : 'none stalled', c.late > 0))
     const list = dayBlocks(show)
     const tagFor = (k) => (k === 'focus' ? h('span', { class: 'tag warn', text: 'Non-negotiable' }) : k === 'sweep' ? h('span', { class: 'tag', text: 'Sweep' }) : k === 'call' ? h('span', { class: 'tag', text: 'Call' }) : k === 'evening' ? h('span', { class: 'tag good', text: 'Commitment' }) : h('span'))
@@ -298,18 +353,19 @@
   // ---------- Subscriptions ----------
   function subsView() {
     const d = state.subs
-    const rows = d?.rows || []
+    const rows = (d?.rows || []).filter((r) => r.brand === state.brand)
     const qs = { open: rows.filter((r) => !r.done), late: rows.filter((r) => r.breach), done: rows.filter((r) => r.done), all: rows }
     const s = state.subSearch.toLowerCase()
     const shown = (qs[state.subQ] || rows).filter((r) => !s || `${r.customer} ${r.order} ${r.kashifReason}`.toLowerCase().includes(s))
     const q = (k, l) => h('button', { class: 'q' + (state.subQ === k ? ' on' : ''), onclick: () => { state.subQ = k; render() } }, l, h('b', { text: String(qs[k].length) }))
     return h('div', null,
+      brandBar('Subscriptions'),
       h('div', { class: 'board-head' }, h('div', null, h('h2', { style: 'font-size:17px', text: 'Kashif\'s pause and cancel requests' }), h('div', { class: 'note', style: 'margin-top:2px', text: 'Last 30 days from his ClickUp DM, each checked against Loop and matched to the customer\'s own email. SLA: done in Loop within 24 hours.' })),
         h('div', { class: 'signer' }, d?.checkedAt ? `Checked ${fmtWhen(d.checkedAt)}` : '', h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking Loop…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }), ext(d?.channel, 'Open DM in ClickUp'))),
       errBox('subs', 'Could not read Kashif\'s messages'),
       d && !d.loopLinkSet ? loopLinkSetup() : null,
       d?.pending ? h('div', { class: 'banner' }, h('span', { text: `Still checking ${d.pending} customers in Loop (Loop allows 2 lookups every 3 seconds). This fills in by itself.` })) : null,
-      h('div', { class: 'queues' }, q('open', 'Not done in Loop'), q('late', 'Past 24 hours'), q('done', 'Done in Loop'), q('all', 'All'),
+      h('div', { class: 'queues' }, q('open', 'Not done'), q('late', 'Past 24 hours'), q('done', 'Done'), q('all', 'All'),
         h('input', { class: 'search', placeholder: 'Search name, #INN, reason', value: state.subSearch, oninput: (e) => { state.subSearch = e.target.value; const pos = e.target.selectionStart; render(); const i = $('.queues .search'); if (i) { i.focus(); i.setSelectionRange(pos, pos) } } })),
       h('div', { class: 'tlist' }, !d ? h('div', { class: 'empty', text: state.loading.subs ? 'Reading Kashif\'s messages and checking Loop…' : 'No data yet.' }) : shown.length ? shown.map(subRow) : h('div', { class: 'empty', text: 'Nothing in this queue.' })),
       reasonReport())
@@ -320,12 +376,13 @@
       : r.loop?.error ? h('span', { class: 'tag warn', title: r.loop.error, text: 'Loop: ?' })
       : !r.loop ? h('span', { class: 'tag warn', text: r.brand === 'SER' ? 'Serentia: search in Loop' : 'Customer not found' })
       : r.loop.checking ? h('span', { class: 'tag', text: 'Checking Loop…' })
+      : r.doneVia === 'cancelled instead' ? h('span', { class: 'tag good', title: 'Asked to pause, but the subscription is cancelled, so it no longer bills', text: 'Loop: cancelled (asked: pause)' })
       : r.status ? h('span', { class: 'tag ' + (r.done ? 'good' : r.status === 'ACTIVE' ? 'bad' : 'warn'), text: 'Loop: ' + r.status.toLowerCase() }) : h('span', { class: 'tag warn', text: r.loop.subs.length ? `${r.loop.subs.length} subscriptions` : 'No subscription in Loop' })
     const sum = h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { open ? state.open.delete(r.key) : state.open.add(r.key); render() } },
       h('span', { class: 'sla ' + (r.done ? 'ok' : r.breach ? 'bad' : r.hours > 12 ? 'warn' : ''), text: r.done ? 'Done' : ageTxt(r.hours) }),
       h('span', { class: 'who' }, h('b', { text: r.customer || 'Customer' })),
       h('span', { class: 'subj' }, h('b', { text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}` }), h('span', { text: r.threads?.[0]?.customerSaid ? `"${r.threads[0].customerSaid.slice(0, 90)}"` : r.kashifReason })),
-      h('span', { class: 'tags' }, loopTag, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
+      h('span', { class: 'tags' }, loopTag, r.doneVia === 'your message' ? h('span', { class: 'tag good', title: 'Counted done from your own message to Kashif', text: 'Done (your message)' }) : null, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
     return h('div', { class: 'trow' + (r.breach ? ' back' : open ? ' open' : '') }, sum, open ? subDetail(r) : null)
   }
   function suggestReason(t) {
@@ -372,7 +429,7 @@
   }
   // One click once Loop confirms it: replies in Kashif's thread that the request is done.
   function doneBar(r) {
-    const verb = r.ask === 'cancel' ? 'cancelled' : 'paused'
+    const verb = r.ask === 'cancel' || r.doneVia === 'cancelled instead' ? 'cancelled' : 'paused'
     if (r.toldKashif) return h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: 'Kashif told' }), ` ${fmtWhen(r.toldKashif)}: ${verb} in Loop.`)
     const unverifiable = r.brand === 'SER' || !r.loop || r.loop.error || !(r.loop.subs || []).length
     if (!r.done && !unverifiable) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `Loop still shows ${r.status ? r.status.toLowerCase() : 'no matching subscription'}. Once you've ${verb} it in Loop, re-check, then tell Kashif in one click.` }), h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }))
@@ -448,24 +505,36 @@
   function ordLink(name) { return h('a', { class: 'ord', text: name, onclick: () => openOrder(name) }) }
   async function openOrder(name) {
     state.order = { name, loading: true }; render()
-    try { state.order = await api('/api/om/order?name=' + encodeURIComponent(name)) } catch (e) { state.order = { name, error: e.message } }
+    const b = /^#?SER/i.test(name) ? 'SER' : /^#?INN/i.test(name) ? 'INN' : state.brand
+    try { state.order = await api(`/api/om/order?brand=${b}&name=${encodeURIComponent(name)}`) } catch (e) { state.order = { name, error: e.message } }
     render()
+  }
+  // Everything Shopify has on one order.
+  function orderFull(o) {
+    const vip = (o.orders != null && o.orders >= 2) || o.total >= 100
+    const row = (l, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? null : [h('dt', { text: l }), h('dd', null, v)])
+    return h('div', null,
+      h('dl', { class: 'kv' },
+        row('Placed', `${fmtWhen(o.createdAt)} (${ageTxt(o.ageH ?? (Date.now() - new Date(o.createdAt)) / 36e5)} ago)`),
+        row('Customer', h('span', null, o.customer || '–', o.orders != null ? ` · ${o.orders} order${o.orders === 1 ? '' : 's'}` : '', vip ? h('span', { class: 'tag good', style: 'margin-left:6px', text: 'VIP' }) : null)),
+        row('Email', o.email ? h('span', { class: 'copy', title: 'Click to copy', onclick: (e) => { navigator.clipboard?.writeText(o.email).then(() => { e.target.textContent = o.email + '  (copied)' }).catch(() => {}) }, text: o.email }) : null),
+        row('Phone', o.phone), row('Ship to', o.address), row('Shipping', o.shipping),
+        row('Payment', `${lowStatus(o.financial)} · ${money(o.total)}${o.refunded ? ' · refunded ' + money(o.refunded) : ''}`),
+        row('Discount codes', o.codes?.length ? o.codes.join(', ') : null),
+        row('Items', o.items?.map((i) => h('div', { text: `${i.qty} × ${i.title}${i.variant ? ' (' + i.variant + ')' : ''}${i.unfulfilled ? ` · ${i.unfulfilled} not shipped` : ''}${i.sku ? ' · ' + i.sku : ''}` }))),
+        row('Fulfilment', lowStatus(o.fulfilment)),
+        row('Tracking', o.fulfillments?.length ? o.fulfillments.map((f) => h('div', null, `${lowStatus(f.status)} · shipped ${fmtWhen(f.at)}${f.deliveredAt ? ' · delivered ' + fmtWhen(f.deliveredAt) : ''} `, f.tracking.length ? f.tracking.map((t) => (t.url ? h('a', { href: t.url, target: '_blank', rel: 'noopener', text: `${t.company || ''} ${t.number || ''}` }) : `${t.company || ''} ${t.number || 'no tracking number'}`)) : 'no tracking number')) : 'Not shipped yet'),
+        row('Refunds', o.refunds?.length ? o.refunds.map((r) => h('div', { text: `${money(r.amount)} on ${fmtWhen(r.at)}${r.note ? ' · ' + r.note : ''}` })) : null),
+        row('Tags', o.tags?.length ? o.tags.join(', ') : null), row('Note', o.note)),
+      h('div', { class: 'row-actions' }, ext(o.link, 'Open in Shopify'), h('button', { class: 'btn sm', text: 'Write to Zendrop', onclick: () => { zendrop.order = o.name; zendrop.paid = (o.createdAt || '').slice(0, 10); zendrop.issue = o.fulfillments?.length ? 'No tracking uploaded' : 'Not fulfilled'; state.order = null; setView('fulfil'); setTimeout(() => { const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 50) } })))
   }
   function orderPop() {
     const o = state.order
     const close = () => { state.order = null; render() }
     const body = o.loading ? h('p', { class: 'muted', text: 'Loading from Shopify…' }) : o.error ? h('p', { class: 'muted', text: o.error })
-      : h('div', null,
-        h('dl', { class: 'kv' },
-          h('dt', { text: 'Placed' }), h('dd', { text: fmtWhen(o.createdAt) }), h('dt', { text: 'Customer' }), h('dd', { text: `${o.customer || '–'}${o.email ? ' · ' + o.email : ''}` }),
-          h('dt', { text: 'Ship to' }), h('dd', { text: o.shipTo || '–' }), h('dt', { text: 'Payment' }), h('dd', { text: `${String(o.financial || '').toLowerCase().replace(/_/g, ' ')} · ${money(o.total)}${o.refunded ? ' · refunded ' + money(o.refunded) : ''}` }),
-          h('dt', { text: 'Fulfilment' }), h('dd', { text: String(o.fulfilment || '').toLowerCase().replace(/_/g, ' ') }),
-          h('dt', { text: 'Items' }), h('dd', null, o.items.map((i) => h('div', { text: `${i.qty} × ${i.title}${i.variant ? ' (' + i.variant + ')' : ''}` }))),
-          h('dt', { text: 'Tracking' }), h('dd', null, o.fulfillments.length ? o.fulfillments.map((f) => h('div', null, `${f.status || ''} · ${fmtWhen(f.at)} `, f.tracking.map((t) => (t.url ? h('a', { href: t.url, target: '_blank', rel: 'noopener', text: `${t.company || ''} ${t.number || ''}` }) : `${t.company || ''} ${t.number || ''}`)))) : 'None yet'),
-          o.tags?.length ? [h('dt', { text: 'Tags' }), h('dd', { text: o.tags.join(', ') })] : null,
-          o.note ? [h('dt', { text: 'Note' }), h('dd', { text: o.note })] : null),
-        h('div', { class: 'row-actions' }, ext(o.link, 'Open in Shopify'), h('button', { class: 'btn sm', text: 'Write to Zendrop', onclick: () => { zendrop.order = o.name; zendrop.paid = (o.createdAt || '').slice(0, 10); state.order = null; setView('fulfil'); setTimeout(() => { const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 50) } })))
-    return h('div', { class: 'order-pop' }, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'panel' }, h('div', { class: 'card-head' }, h('h2', { style: 'font-size:18px', text: o.name || 'Order' }), h('div', { class: 'tools' }, h('button', { class: 'icon-btn', 'aria-label': 'Close', text: '×', onclick: close }))), body))
+      : o.notFound ? h('div', null, h('p', { class: 'muted', text: `Shopify has no order ${o.name} that this page can see. Either it doesn't exist, or it's more than 60 days old (the app can only see 60 days of orders without read_all_orders).` }), h('div', { class: 'row-actions' }, ext(o.link, 'Search for it in Shopify')))
+      : orderFull(o)
+    return h('div', { class: 'order-pop' }, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'panel' }, h('div', { class: 'card-head' }, h('h2', { style: 'font-size:18px', text: (o.brand ? BN[o.brand] + ' ' : '') + (o.name || 'Order') }), h('div', { class: 'tools' }, h('button', { class: 'icon-btn', 'aria-label': 'Close', text: '×', onclick: close }))), body))
   }
   const zendrop = { order: '', paid: '', issue: 'Not fulfilled', cb: false }
   function zText() {
@@ -473,11 +542,26 @@
     const paid = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
     return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. Problem: ${zendrop.issue.toLowerCase()}.\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
   }
+  function orderRow(o) {
+    const k = 'o' + o.id, open = state.open.has(k)
+    const vip = (o.orders != null && o.orders >= 2) || o.total >= 100
+    const sum = h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { open ? state.open.delete(k) : state.open.add(k); render() } },
+      h('span', { class: 'sla ' + (o.ageH > 72 ? 'bad' : 'warn'), text: ageTxt(o.ageH) }),
+      h('span', { class: 'who' }, h('b', { text: o.name })),
+      h('span', { class: 'subj' }, h('b', { text: o.customer || 'Customer' }), h('span', { text: (o.items || []).map((i) => `${i.qty} × ${i.title}`).join(', ') })),
+      h('span', { class: 'tags' }, h('span', { class: 'tag ' + (o.fulfilment === 'ON_HOLD' ? 'bad' : 'warn'), text: lowStatus(o.fulfilment) }), vip ? h('span', { class: 'tag good', text: 'VIP' }) : null, o.refunded ? h('span', { class: 'tag', text: 'Part refunded' }) : null))
+    return h('div', { class: 'trow' + (open ? ' open' : o.ageH > 72 ? ' back' : '') }, sum, open ? h('div', { class: 'tdetail one' }, orderFull(o)) : null)
+  }
   function fulfilView() {
-    const f = state.desk?.fulfilment
-    if (!f) return h('div', null, errBox('desk', 'Could not load orders'), h('div', { class: 'empty', text: 'Loading orders…' }))
-    if (f.error) return h('div', { class: 'banner', text: 'Orders: ' + f.error })
-    const tbl = (rows, cols) => h('div', { class: 'scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, cols.map(([l, , n]) => h('th', { class: n ? 'num' : null, text: l })))), h('tbody', null, rows.map((r) => h('tr', null, cols.map(([, fn, n]) => h('td', { class: n ? 'num' : null }, fn(r))))))))
+    const b = state.brand, d = state.shop[b].fulfil, lk = `shop_${b}_fulfil`
+    need('fulfil')
+    const head = [brandBar('Fulfilment, live from Shopify', d?.checkedAt ? h('span', null, `Checked ${fmtWhen(d.checkedAt)} `, h('button', { class: 'btn ghost sm', text: state.loading[lk] ? 'Checking…' : 'Check now', disabled: !!state.loading[lk], onclick: () => loadShop('fulfil', b, true) })) : null), accessNote(b), errBox(lk, 'Could not read Shopify')]
+    if (!d || d.notConnected) return h('div', null, ...head, d ? null : h('div', { class: 'empty', text: state.loading[lk] ? `Reading ${BN[b]} orders from Shopify…` : 'No data yet.' }))
+    const rows = d.unshipped || [], oldest = rows[0]
+    const f = b === 'INN' ? state.desk?.fulfilment : null
+    const recent60 = (r) => r.ageH <= 60 * 24
+    const noTrack = f && !f.error ? (f.noTracking || []).filter((r) => r.fulfilledAt && recent60(r)) : []
+    const tbl = (rs, cols) => h('div', { class: 'scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, cols.map(([l, , n]) => h('th', { class: n ? 'num' : null, text: l })))), h('tbody', null, rs.map((r) => h('tr', null, cols.map(([, fn, n]) => h('td', { class: n ? 'num' : null }, fn(r))))))))
     const zBtn = (r, issue) => h('button', { class: 'tbtn', text: 'Zendrop', onclick: () => { zendrop.order = r.name; zendrop.paid = String(r.at).slice(0, 10); zendrop.issue = issue; render(); const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) } })
     const out = h('textarea', { id: 'zout', class: 'box', style: 'min-height:170px', value: zText() })
     const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
@@ -486,14 +570,21 @@
     const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
     const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; out.value = zText() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
     const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Sharmaine, Rachel or Roman at Zendrop.' })
-    return h('div', null,
-      h('div', { class: 'kpis section' }, tile('New orders, last 24h', String(f.recent.filter((r) => r.ageH <= 24).length), `${f.recent.length} in 48 hours`), tile('Paid 24h+, no tracking', String(f.noTracking.length), 'send these to Zendrop', f.noTracking.length > 0), tile('In transit 15+ days', String(f.stuck.length), 'ask for a carrier trace', f.stuck.length > 0), tile('Orders synced', fmtWhen(f.lastOrderUpdate), 'from Shopify, every 10 min'), tile('Serentia', '–', 'needs the Serentia Shopify app')),
-      section('Paid more than 24 hours ago, no tracking', 'The 24-hour rule. Oldest first. Click an order for the full detail.', null,
-        h('div', { class: 'card' }, f.noTracking.length ? tbl(f.noTracking, [['Order', (r) => ordLink(r.name)], ['Placed', (r) => fmtWhen(r.at)], ['Waiting', (r) => h('span', { class: 'sla ' + (r.ageH > 72 ? 'bad' : 'warn'), text: ageTxt(r.ageH) })], ['Status', (r) => (r.fulfilledAt ? 'Fulfilled, no tracking' : String(r.status || '').toLowerCase().replace(/_/g, ' '))], ['Units', (r) => String(r.units), 1], ['', (r) => zBtn(r, r.fulfilledAt ? 'No tracking uploaded' : 'Not fulfilled')]]) : h('div', { class: 'empty', text: 'Every paid order from more than 24 hours ago has tracking.' }))),
-      section('Stuck in transit', 'Shipped 15 to 60 days ago and not delivered.', null,
-        h('div', { class: 'card' }, f.stuck.length ? tbl(f.stuck.slice(0, 40), [['Order', (r) => ordLink(r.name)], ['Shipped', (r) => `${r.daysInTransit} days ago`], ['Carrier', (r) => `${r.carrier || '–'} ${r.tracking || ''}`], ['Country', (r) => r.country || '–'], ['Last status', (r) => String(r.shipping || '').toLowerCase().replace(/_/g, ' ')], ['', (r) => zBtn(r, 'Tracking not moving')]]) : h('div', { class: 'empty', text: 'Nothing stuck.' }))),
-      section('New orders', 'Last 48 hours. Click any order to see everything without opening Shopify.', null,
-        h('div', { class: 'card' }, f.recent.length ? tbl(f.recent.slice(0, 60), [['Order', (r) => ordLink(r.name)], ['Placed', (r) => fmtWhen(r.at)], ['Type', (r) => (r.renewal ? 'Renewal' : r.subscription ? 'New subscription' : 'One-off')], ['Payment', (r) => String(r.financial || '').toLowerCase().replace(/_/g, ' ')], ['Fulfilment', (r) => (r.tracking ? 'Tracking added' : String(r.status || '').toLowerCase().replace(/_/g, ' '))], ['Total', (r) => money(r.total), 1]]) : h('div', { class: 'empty', text: 'No orders in the last 48 hours.' }))),
+    const synced = f ? (state.syncError ? `Order sync failed: ${state.syncError}. This list may be out of date.` : `From the synced order copy, newest change ${fmtWhen(f.lastOrderUpdate)}. Open an order to see it live.`) : null
+    return h('div', null, ...head,
+      h('div', { class: 'kpis section' },
+        tile('Paid 24h+, not shipped', String(rows.length), 'live from Shopify, last 60 days', rows.length > 0),
+        tile('Oldest waiting', oldest ? ageTxt(oldest.ageH) : '–', oldest ? oldest.name : 'nothing waiting', !!oldest && oldest.ageH > 72),
+        tile('New orders, last 24h', d.newLast24h == null ? '–' : String(d.newLast24h), 'from Shopify'),
+        tile('Over 3 days', String(rows.filter((r) => r.ageH > 72).length), 'chase Zendrop today', rows.some((r) => r.ageH > 72))),
+      !d.complete ? h('div', { class: 'note', text: 'Shopify returned more orders than this page reads at once; the list may be missing some. Check Shopify.' }) : null,
+      section('Paid more than 24 hours ago, not shipped', 'Real orders, as Shopify has them right now. Oldest first. Open one to see everything.', null,
+        h('div', { class: 'tlist' }, rows.length ? rows.map(orderRow) : h('div', { class: 'empty', text: 'Every paid order from more than 24 hours ago has shipped.' }))),
+      b === 'INN' ? section('Shipped without a tracking number', 'Last 60 days.', null, synced ? h('div', { class: 'note', style: 'margin:0 0 8px', text: synced }) : null,
+        h('div', { class: 'card' }, noTrack.length ? tbl(noTrack, [['Order', (r) => ordLink(r.name)], ['Placed', (r) => fmtWhen(r.at)], ['Shipped', (r) => fmtWhen(r.fulfilledAt)], ['', (r) => zBtn(r, 'No tracking uploaded')]]) : h('div', { class: 'empty', text: f ? 'None.' : 'Loading…' }))) : null,
+      b === 'INN' ? section('Stuck in transit', 'Shipped 15 to 60 days ago and not delivered.', null,
+        h('div', { class: 'card' }, f?.stuck?.length ? tbl(f.stuck.slice(0, 40), [['Order', (r) => ordLink(r.name)], ['Shipped', (r) => `${r.daysInTransit} days ago`], ['Carrier', (r) => `${r.carrier || '–'} ${r.tracking || ''}`], ['Country', (r) => r.country || '–'], ['Last status', (r) => lowStatus(r.shipping)], ['', (r) => zBtn(r, 'Tracking not moving')]]) : h('div', { class: 'empty', text: f ? 'Nothing stuck.' : 'Loading…' })))
+        : h('div', { class: 'note', text: 'Serentia tracking checks (shipped without tracking, stuck in transit) come once the Serentia order sync is set up on the connected Shopify app.' }),
       section('Message for Zendrop', 'Pick an order above, or fill it in.', null,
         h('div', { class: 'card' }, h('div', { class: 'form-grid' }, field('Order', zo), field('Paid on', zp), field('Problem', zi), field('Chargeback open', zc)), h('div', { style: 'margin-top:10px' }, out),
           h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', text: 'Copy message', onclick: async () => { try { await navigator.clipboard.writeText(out.value); copyMsg.textContent = 'Copied.' } catch { out.select(); copyMsg.textContent = 'Press Ctrl+C to copy.' } } }), copyMsg))))
@@ -501,13 +592,15 @@
 
   // ---------- Chargebacks & CS ----------
   function riskView() {
-    const rates = state.desk?.rates
-    const risk = state.desk?.risk
-    const cur = rates?.current
+    const b = state.brand
+    need('rates', 'month'); need('rates', 'last')
+    const cur = state.shop[b].rates_month, prev = state.shop[b].rates_last, lk = `shop_${b}_rates_month`
+    const risk = b === 'INN' ? state.desk?.risk : { error: 'The Serentia support inbox is not connected yet (logged in Deadlines as an access request).' }
     const dr = cur?.disputeRate
-    const kmsgs = (state.subs?.messages || []).filter((m) => RISK.test(m.text))
-    const cases = (state.items?.case || []).slice().sort((a, b) => (a.status !== 'open') - (b.status !== 'open') || String(a.due || '9').localeCompare(b.due || '9'))
-    const order = h('input', { placeholder: '#INN…', required: true }), amt = h('input', { type: 'number', step: '0.01' }), reason = h('select', null, ['Not received', 'Not as described', 'Fraudulent / unrecognised', 'Subscription cancelled', 'Credit not processed', 'Other'].map((x) => h('option', { text: x }))), due = h('input', { type: 'date' }), root = h('input', { placeholder: 'Why it happened' }), fix = h('input', { placeholder: 'So it never repeats' })
+    const pfx = b === 'SER' ? /#?SER/i : /#?INN/i
+    const kmsgs = (state.subs?.messages || []).filter((m) => RISK.test(m.text) && (!/#?(INN|SER)\d/i.test(m.text) || pfx.test(m.text)))
+    const cases = (state.items?.case || []).filter((c) => (b === 'SER' ? /^#?SER/i.test(c.order) : !/^#?SER/i.test(c.order))).sort((a, b) => (a.status !== 'open') - (b.status !== 'open') || String(a.due || '9').localeCompare(b.due || '9'))
+    const order = h('input', { placeholder: b === 'SER' ? '#SER…' : '#INN…', required: true }), amt = h('input', { type: 'number', step: '0.01' }), reason = h('select', null, ['Not received', 'Not as described', 'Fraudulent / unrecognised', 'Subscription cancelled', 'Credit not processed', 'Other'].map((x) => h('option', { text: x }))), due = h('input', { type: 'date' }), root = h('input', { placeholder: 'Why it happened' }), fix = h('input', { placeholder: 'So it never repeats' })
     const addCase = async (e) => { e.preventDefault(); await save('case', { order: order.value, amount: amt.value, reason: reason.value, due: due.value, root: root.value, fix: fix.value, status: 'open', opened: today() }) }
     const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
     const text = h('textarea', { class: 'box', placeholder: 'Write to Kashif in ClickUp…' })
@@ -522,12 +615,17 @@
       armed = false; sendBtn.disabled = false; sendBtn.textContent = 'Send to Kashif'; sendBtn.classList.remove('danger')
     }
     text.oninput = () => { armed = false; sendBtn.textContent = 'Send to Kashif'; sendBtn.classList.remove('danger') }
-    return h('div', null,
+    const rateWhy = (r) => !r ? (state.loading[lk] ? 'Reading Shopify…' : state.errors[lk] || 'Not read yet') : r.notConnected ? 'Shopify not connected' : r.disputesError ? `Can't read disputes: ${r.disputesError}` : !r.orders ? 'No paid orders in this period yet' : null
+    const open = cur?.openDisputes || []
+    return h('div', null, brandBar('Chargebacks and CS', cur?.checkedAt ? `Checked ${fmtWhen(cur.checkedAt)}` : null), accessNote(b), errBox(lk, 'Could not read Shopify'),
       h('div', { class: 'decision hero' },
-        h('div', null, h('div', { class: 'q', text: 'InnaDerm dispute rate, this month' }), h('div', { class: 'now', text: dr == null ? '–' : pct(dr) }), h('div', { class: 'nowsub', text: dr == null ? (rates?.error || 'Waiting for the KPI history to sync on Innaderm Ops.') : `${cur.disputes} disputes on ${cur.orders} paid orders. Shopify holds payouts at 1%: every chargeback gets a case below.` })),
-        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Last month' }), h('div', { class: 'v', text: pct(rates?.previous?.disputeRate) }), h('div', { class: 's', text: rates?.previous ? `${rates.previous.disputes} disputes` : '' })),
-        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Risky emails waiting' }), h('div', { class: 'v', style: Array.isArray(risk) && risk.some((x) => x.waiting) ? 'color:#ff8f7d' : null, text: Array.isArray(risk) ? String(risk.filter((x) => x.waiting).length) : '–' }), h('div', { class: 's', text: 'dispute, legal or reaction' })),
-        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Open cases' }), h('div', { class: 'v', text: String(cases.filter((c) => c.status === 'open').length) }), h('div', { class: 's', text: `${cases.filter((c) => !c.root).length} without a root cause` }))),
+        h('div', null, h('div', { class: 'q', text: `${BN[b]} dispute rate, this month` }), h('div', { class: 'now', text: dr == null ? '–' : pct(dr) }), h('div', { class: 'nowsub', text: dr == null ? rateWhy(cur) : `${cur.disputes} disputes opened (${cur.chargebacks} chargebacks) on ${cur.orders} paid orders this month · Shopify Payments only, PayPal not included · target under 1%` })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Last month' }), h('div', { class: 'v', text: prev?.disputeRate == null ? '–' : pct(prev.disputeRate) }), h('div', { class: 's', text: prev?.disputeRate == null ? (rateWhy(prev) || '') : `${prev.disputes} disputes on ${prev.orders} orders` })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Disputes needing a response' }), h('div', { class: 'v', style: open.some((x) => x.status === 'NEEDS_RESPONSE') ? 'color:#ff8f7d' : null, text: cur?.openDisputes ? String(open.filter((x) => x.status === 'NEEDS_RESPONSE').length) : '–' }), h('div', { class: 's', text: cur?.openDisputes ? `${open.filter((x) => x.status === 'UNDER_REVIEW').length} under review` : 'needs dispute access' })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Risky emails waiting' }), h('div', { class: 'v', style: Array.isArray(risk) && risk.some((x) => x.waiting) ? 'color:#ff8f7d' : null, text: Array.isArray(risk) ? String(risk.filter((x) => x.waiting).length) : '–' }), h('div', { class: 's', text: b === 'INN' ? 'dispute, legal or reaction' : 'inbox not connected' }))),
+      cur?.openDisputes ? section('Open disputes in Shopify', 'Live. Evidence goes in before the due date; log each as a case below with its root cause.', null,
+        h('div', { class: 'card scrollx' }, open.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Order', 'Opened', 'Type', 'Reason', 'Status', 'Evidence due', 'Amount'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))),
+          h('tbody', null, open.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: lowStatus(x.type) }), h('td', { text: lowStatus(x.reason) }), h('td', null, h('span', { class: 'tag ' + (x.status === 'NEEDS_RESPONSE' ? 'bad' : ''), text: lowStatus(x.status) })), h('td', { text: x.due ? fmtDue(x.due) : '–' }), h('td', { class: 'num', text: money(x.amount) }))))) : h('div', { class: 'empty', text: 'No open disputes.' }))) : null,
       h('div', { class: 'grid section' },
         h('div', { class: 'card c6' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Risky support emails' }), h('div', { class: 'hint', text: 'Last 30 days. Waiting on us first. Escalate the same day.' }))),
           !Array.isArray(risk) ? h('div', { class: 'empty', text: risk?.error || 'Loading…' }) : risk.length ? h('div', { class: 'list' }, risk.map((x) => h('div', { class: 'it' }, h('div', null, h('a', { href: x.link, target: '_blank', rel: 'noopener', text: x.customer || x.subject }), x.flags.map((fl) => h('span', { class: 'tag bad', text: fl })), x.waiting ? h('span', { class: 'tag warn', text: 'waiting on us' }) : null, h('div', { class: 'm', text: x.said })), h('span', { class: 'age' + (x.waiting && x.ageH > 24 ? ' bad' : ''), text: ageTxt(x.ageH) })))) : h('div', { class: 'empty', text: 'No risky emails in 30 days.' })),
@@ -549,56 +647,93 @@
     document.body.append(a); a.click(); a.remove()
   }
   function moneyView() {
-    const all = (state.items?.refund || []).slice().sort((a, b) => String(b.date).localeCompare(a.date))
-    const R = all.filter((r) => inPeriod(r.date, state.refP))
-    const total = R.reduce((s, r) => s + (Number(r.amount) || 0), 0)
-    const by = {}; R.forEach((r) => { by[r.reason] = (by[r.reason] || 0) + 1 })
-    const e = Object.entries(by).sort((a, b) => b[1] - a[1]); const mx = Math.max(1, ...e.map((x) => x[1]))
-    const rates = state.desk?.rates?.current
+    const b = state.brand, P = state.rateP
+    need('rates', P)
+    const r = state.shop[b]['rates_' + P], lk = `shop_${b}_rates_${P}`
+    const logged = new Map((state.items?.refund || []).map((x) => [x.id, x]))
+    const manual = (state.items?.refund || []).filter((x) => !String(x.id).startsWith('shop_') && x.brand === BN[b]).sort((x, y) => String(y.date).localeCompare(x.date))
+    const periodSeg = h('span', { class: 'seg' }, [['month', 'This month'], ['last', 'Last month'], ['30', 'Last 30 days']].map(([p, l]) => h('button', { 'aria-pressed': String(P === p), text: l, onclick: () => { state.rateP = p; render() } })))
+    const head = [brandBar('Refunds and replacements, live from Shopify', periodSeg), accessNote(b), errBox(lk, 'Could not read Shopify')]
     const f = {}
     const inp = (k, props) => (f[k] = h(props.tag || 'input', props, ...(props.opts || []).map((o) => h('option', { text: o }))))
     const field = (l, k, props) => h('div', { class: 'field' }, h('label', { text: l }), inp(k, props))
-    const add = async (ev) => { ev.preventDefault(); await save('refund', { date: f.date.value, brand: f.brand.value, order: f.order.value, type: f.type.value, amount: f.amount.value, reason: f.reason.value, rule: f.rule.value, by: f.by.value, note: f.note.value }) }
-    return h('div', null,
-      h('div', { class: 'kpis section' }, tile(state.refP === 'week' ? 'Refunded this week' : state.refP === 'month' ? 'Refunded this month' : 'Refunded, all logged', money(total), `${R.length} refunds and replacements`), tile('Shopify refund rate', pct(rates?.refundRate), 'InnaDerm this month, target under 2%', rates?.refundRate > 2), tile('Replacements', rates ? String(rates.replacements) : '–', 'InnaDerm this month'), tile('Logged by you', String(all.filter((r) => r.by === 'Khethiwe').length), 'all time'), tile('Top reason', e[0]?.[0] || '–', e[0] ? `${e[0][1]} this period` : '')),
-      section('Log a refund or replacement', 'Every one, with the reason and the matrix rule (R1 to R17).', null,
-        h('form', { class: 'card form-grid', onsubmit: add }, field('Date', 'date', { type: 'date', value: today(), required: true }), field('Brand', 'brand', { tag: 'select', opts: ['InnaDerm', 'Serentia'] }), field('Order', 'order', { required: true, placeholder: '#INN…' }), field('Type', 'type', { tag: 'select', opts: ['Full refund', 'Partial refund', 'Replacement'] }), field('Amount ($)', 'amount', { type: 'number', step: '0.01', required: true }), field('Reason', 'reason', { tag: 'select', opts: REF_REASONS }), field('Matrix rule', 'rule', { placeholder: 'R4' }), field('Approved by', 'by', { tag: 'select', opts: ['Khethiwe', 'Calvin'] }), field('Details', 'note', {}), h('button', { class: 'btn', text: 'Log it' }))),
-      section('The log', null, h('span', { class: 'seg' }, [['week', 'This week'], ['month', 'This month'], ['all', 'All']].map(([p, l]) => h('button', { 'aria-pressed': String(state.refP === p), text: l, onclick: () => { state.refP = p; render() } }))),
-        h('div', { class: 'grid' },
-          h('div', { class: 'card c4' }, h('h3', { text: 'By reason' }), e.length ? h('div', { class: 'hbars', style: 'margin-top:10px' }, e.map(([k, v]) => h('div', { class: 'hbar' }, h('span', { class: 'n', title: k, text: k }), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(v / mx) * 100}%` })), h('span', { class: 'v', text: String(v) })))) : h('div', { class: 'empty', text: 'Nothing logged in this period.' })),
-          h('div', { class: 'card c8 scrollx' }, R.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Date', 'Order', 'Type', 'Reason', 'Rule', 'By', 'Amount'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))), h('tbody', null, R.map((r) => h('tr', null, h('td', { text: r.date }), h('td', null, ordLink(r.order)), h('td', { text: r.type }), h('td', null, r.reason, r.note ? h('div', { class: 'muted', style: 'font-size:11.5px', text: r.note }) : null), h('td', { text: r.rule }), h('td', { text: r.by }), h('td', { class: 'num', text: money(r.amount) }))))) : h('div', { class: 'empty', text: 'No refunds logged in this period.' }),
-            h('div', { class: 'row-actions' }, h('button', { class: 'btn ghost sm', text: 'Download all (CSV)', onclick: () => download('refund-log.csv', [['Date', 'Brand', 'Order', 'Type', 'Amount', 'Reason', 'Rule', 'Approved by', 'Details'], ...all.map((r) => [r.date, r.brand, r.order, r.type, r.amount, r.reason, r.rule, r.by, r.note])]) }))))))
+    const add = async (ev) => { ev.preventDefault(); await save('refund', { date: f.date.value, brand: BN[b], order: f.order.value, type: f.type.value, amount: f.amount.value, reason: f.reason.value, rule: f.rule.value, by: f.by.value, note: f.note.value }) }
+    const form = section('Log one Shopify doesn\'t show', 'PayPal refunds, store credit or anything done outside Shopify, with the reason and matrix rule.', null,
+      h('form', { class: 'card form-grid', onsubmit: add }, field('Date', 'date', { type: 'date', value: today(), required: true }), field('Order', 'order', { required: true, placeholder: b === 'SER' ? '#SER…' : '#INN…' }), field('Type', 'type', { tag: 'select', opts: ['Full refund', 'Partial refund', 'Replacement', 'Store credit'] }), field('Amount ($)', 'amount', { type: 'number', step: '0.01' }), field('Reason', 'reason', { tag: 'select', opts: REF_REASONS }), field('Matrix rule', 'rule', { tag: 'select', opts: RULES }), field('Approved by', 'by', { value: 'Khethiwe' }), field('Details', 'note', {}), h('button', { class: 'btn', text: 'Log it' })))
+    if (!r || r.notConnected) return h('div', null, ...head, r ? null : h('div', { class: 'empty', text: state.loading[lk] ? `Reading ${BN[b]} refunds from Shopify…` : 'No data yet.' }), form)
+    const tag = (x) => logged.get(`shop_${b}_${x.id}`) || {}
+    const setTag = (x, patch) => save('refund', { date: dayOf(x.at), brand: BN[b], order: x.order, type: x.full ? 'Full refund' : 'Partial refund', amount: x.amount, note: x.note || '', ...tag(x), ...patch }, `shop_${b}_${x.id}`, true)
+    const untagged = r.refunds.filter((x) => !tag(x).rule).length
+    const sel = (opts, val, on) => h('select', { class: 'tbtn', onchange: (e) => on(e.target.value) }, h('option', { text: '–', value: '' }), opts.map((o) => h('option', { text: o, selected: o === val })))
+    const over = r.refundPlusRate != null && r.refundPlusRate >= 2
+    const by = {}; r.refunds.forEach((x) => { const k = tag(x).reason || 'Not tagged yet'; by[k] = (by[k] || 0) + x.amount })
+    const e = Object.entries(by).sort((x, y) => y[1] - x[1]); const mx = Math.max(1, ...e.map((x) => x[1]))
+    const A = state.access?.[b]
+    return h('div', null, ...head,
+      h('div', { class: 'kpis section' },
+        tile('Refunds + replacements', pct(r.refundPlusRate), `of ${money(r.revenue)} revenue · target under 2%`, over),
+        tile('Refunded', money(r.refunded), `${r.refunds.length} refund${r.refunds.length === 1 ? '' : 's'} in Shopify · ${pct(r.refundRate)} of revenue`),
+        tile('Replacements', String(r.replacements.length), `${money(r.replValue)} at list price`),
+        tile('Paid orders', String(r.orders), `${r.label.toLowerCase()} · ${money(r.orders ? r.revenue / r.orders : 0)} average`)),
+      h('div', { class: 'note', text: `${r.label}, ${r.from}${r.to ? ' to ' + r.to : ' to today'} (${r.zone}). Revenue is the order totals of paid orders placed in the period; replacements are $0 or replacement-tagged orders, valued at the items' list price. Checked ${fmtWhen(r.checkedAt)}.${A?.missing?.includes('read_all_orders') ? ' Refunds on orders placed more than 60 days ago are not visible until the app has read_all_orders.' : ''}${r.complete ? '' : ' Shopify returned more than this page reads at once, so totals may be low.'}` }),
+      section('Every refund in Shopify', untagged ? `${untagged} still need a matrix rule. Tag each one: this is the refund log for the SOP and the 2% check.` : 'All tagged with a matrix rule.', null,
+        h('div', { class: 'card scrollx' }, r.refunds.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Date', 'Order', 'Customer', 'Amount', 'What', 'Matrix rule', 'Reason', 'Approved by'].map((x, i) => h('th', { class: i === 3 ? 'num' : null, text: x })))),
+          h('tbody', null, r.refunds.map((x) => { const t = tag(x); return h('tr', { class: t.rule ? null : 'untagged' },
+            h('td', { text: fmtWhen(x.at) }), h('td', null, ordLink(x.order)), h('td', { text: x.customer || '–' }), h('td', { class: 'num', text: money(x.amount) + (x.full ? ' (full)' : '') }),
+            h('td', { text: [x.items, x.note].filter(Boolean).join(' · ') || '–' }),
+            h('td', null, sel(RULES, t.rule, (v) => setTag(x, { rule: v }))), h('td', null, sel(REF_REASONS, t.reason, (v) => setTag(x, { reason: v }))),
+            h('td', null, h('input', { value: t.by || '', placeholder: 'who', style: 'width:96px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface)', onchange: (ev) => setTag(x, { by: ev.target.value }) }))) }))) : h('div', { class: 'empty', text: 'No refunds in Shopify in this period.' }))),
+      h('div', { class: 'grid section' },
+        h('div', { class: 'card c4' }, h('h3', { text: 'Refunded by reason' }), e.length ? h('div', { class: 'hbars', style: 'margin-top:10px' }, e.map(([k, v]) => h('div', { class: 'hbar' }, h('span', { class: 'n', title: k, text: k }), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(v / mx) * 100}%` })), h('span', { class: 'v', text: money(v) })))) : h('div', { class: 'empty', text: 'Nothing yet.' })),
+        h('div', { class: 'card c8 scrollx' }, h('h3', { text: 'Replacements in Shopify' }), r.replacements.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Date', 'Order', 'Items', 'Value'].map((x, i) => h('th', { class: i === 3 ? 'num' : null, text: x })))), h('tbody', null, r.replacements.map((x) => h('tr', null, h('td', { text: fmtWhen(x.at) }), h('td', null, ordLink(x.name)), h('td', { text: x.items }), h('td', { class: 'num', text: money(x.value) }))))) : h('div', { class: 'empty', text: 'No replacement orders in this period.' }))),
+      form,
+      manual.length ? section('Logged by hand', null, null, h('div', { class: 'card scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Date', 'Order', 'Type', 'Reason', 'Rule', 'By', 'Amount'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))), h('tbody', null, manual.map((x) => h('tr', null, h('td', { text: x.date }), h('td', { text: x.order }), h('td', { text: x.type }), h('td', { text: x.reason }), h('td', { text: x.rule }), h('td', { text: x.by }), h('td', { class: 'num', text: money(x.amount) }))))))) : null,
+      h('div', { class: 'row-actions' }, h('button', { class: 'btn ghost sm', text: 'Download refund log (CSV)', onclick: () => download(`refund-log-${b}.csv`, [['Date', 'Brand', 'Order', 'Type', 'Amount', 'Reason', 'Matrix rule', 'Approved by', 'Details'], ...r.refunds.map((x) => { const t = tag(x); return [dayOf(x.at), BN[b], x.order, x.full ? 'Full refund' : 'Partial refund', x.amount, t.reason, t.rule, t.by, [x.items, x.note].filter(Boolean).join(' · ')] }), ...manual.map((x) => [x.date, x.brand, x.order, x.type, x.amount, x.reason, x.rule, x.by, x.note])]) })))
   }
 
   // ---------- Offers ----------
   function offersView() {
-    const os = (state.items?.offer || []).slice().sort((a, b) => String(a.start).localeCompare(b.start))
-    const name = h('input', { required: true, placeholder: 'e.g. New Year offer' }), brand = h('select', null, ['InnaDerm', 'Serentia'].map((x) => h('option', { text: x }))), start = h('input', { type: 'date', required: true }), end = h('input', { type: 'date', required: true })
-    const add = async (e) => { e.preventDefault(); await save('offer', { name: name.value, brand: brand.value, start: start.value, end: end.value, checklist: {} }) }
+    const b = state.brand
+    need('offers')
+    const d = state.shop[b].offers, lk = `shop_${b}_offers`
+    const os = (state.items?.offer || []).filter((o) => o.brand === BN[b]).sort((x, y) => String(x.start).localeCompare(y.start))
+    const name = h('input', { required: true, placeholder: 'e.g. New Year offer' }), start = h('input', { type: 'date', required: true }), end = h('input', { type: 'date', required: true })
+    const add = async (e) => { e.preventDefault(); await save('offer', { name: name.value, brand: BN[b], start: start.value, end: end.value, checklist: {} }) }
     const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
-    return h('div', null,
-      section('Offers', 'Ready 7 days before the start. Red: starts within 7 days and something is not done.', null,
+    const live = d?.offers || []
+    const when = (x) => `${x.startsAt ? fmtWhen(x.startsAt) : '–'} to ${x.endsAt ? fmtWhen(x.endsAt) : 'no end date'}`
+    return h('div', null, brandBar('Offers', d?.checkedAt ? h('span', null, `Checked ${fmtWhen(d.checkedAt)} `, h('button', { class: 'btn ghost sm', text: state.loading[lk] ? 'Checking…' : 'Check now', disabled: !!state.loading[lk], onclick: () => loadShop('offers', b, true) })) : null), accessNote(b), errBox(lk, 'Could not read Shopify discounts'),
+      section(`Live in ${BN[b]} Shopify now`, 'Every active or scheduled discount: codes, automatic discounts and app discounts such as Kaching bundles.', null,
+        h('div', { class: 'card scrollx' }, !d || d.notConnected ? h('div', { class: 'empty', text: !d && state.loading[lk] ? 'Reading discounts from Shopify…' : `Needs ${BN[b]} Shopify access (see above).` })
+          : live.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Offer', 'Type', 'Code', 'What it gives', 'Runs', 'Used', ''].map((x) => h('th', { text: x })))),
+            h('tbody', null, live.map((x) => h('tr', null, h('td', null, h('b', { text: x.title }), ' ', h('span', { class: 'tag ' + (x.status === 'ACTIVE' ? 'good' : ''), text: x.status === 'ACTIVE' ? 'live' : 'scheduled' })), h('td', { text: x.app ? `App: ${x.app}` : x.type }), h('td', { class: 'mono', text: x.codes.join(', ') || '–' }), h('td', { text: x.summary || '–' }), h('td', { text: when(x) }), h('td', { text: x.used == null ? '–' : String(x.used) }), h('td', null, ext(x.link, 'Open', 'tbtn'))))))
+          : h('div', { class: 'empty', text: 'No active or scheduled discounts.' }))),
+      section('Planned offers', 'Ready 7 days before the start. Red: starts within 7 days and something is not done.', null,
         os.length ? h('div', { class: 'grid' }, os.map((o) => {
           const ck = o.checklist || {}, n = CHECK.filter(([k]) => ck[k]).length, p = Math.round((n / CHECK.length) * 100)
           const ds = o.start ? dayDiff(o.start) : null, de = o.end ? dayDiff(o.end) : null
           const risk = ds != null && ds >= 0 && ds <= 7 && p < 100
-          return h('div', { class: 'card c4 offer' + (risk ? ' risk' : '') }, h('div', { class: 'card-head', style: 'margin:0' }, h('div', null, h('h3', { style: 'color:var(--ink);font-size:15px', text: o.name }), h('div', { class: 'hint', text: `${o.brand} · ${fmtDue(o.start)} to ${fmtDue(o.end)}` })), h('span', { class: 'tag ' + (de != null && de < 0 ? '' : ds != null && ds <= 0 ? 'good' : risk ? 'bad' : 'warn'), text: de != null && de < 0 ? 'Ended' : ds != null && ds <= 0 ? 'Live' : `Starts in ${ds}d` })),
+          return h('div', { class: 'card c4 offer' + (risk ? ' risk' : '') }, h('div', { class: 'card-head', style: 'margin:0' }, h('div', null, h('h3', { style: 'color:var(--ink);font-size:15px', text: o.name }), h('div', { class: 'hint', text: `${fmtDue(o.start)} to ${fmtDue(o.end)}` })), h('span', { class: 'tag ' + (de != null && de < 0 ? '' : ds != null && ds <= 0 ? 'good' : risk ? 'bad' : ''), text: de != null && de < 0 ? 'Ended' : ds != null && ds <= 0 ? 'Live' : `In ${ds} days` })),
             h('div', { class: 'bar' }, h('i', { style: `width:${p}%` })), h('div', { class: 'note', style: 'margin:0', text: `${p}% ready` }),
             CHECK.map(([k, l]) => h('label', null, h('input', { type: 'checkbox', checked: !!ck[k], onchange: (e) => save('offer', { checklist: { ...ck, [k]: e.target.checked } }, o.id, true) }), l)))
-        })) : h('div', { class: 'card empty', text: 'No offers yet. Add the next one with its start and end dates.' })),
-      section('Add an offer', 'Start and end dates go on the calendar as reminders too: ask in the Claude session.', null, h('form', { class: 'card form-grid', onsubmit: add }, field('Offer', name), field('Brand', brand), field('Starts', start), field('Ends (switch off)', end), h('button', { class: 'btn', text: 'Add offer' }))))
+        })) : h('div', { class: 'card empty', text: `No ${BN[b]} offers planned. Add the next one with its start and end dates.` })),
+      section(`Add a ${BN[b]} offer`, 'Start and end dates go on the calendar as reminders too: ask in the Claude session.', null, h('form', { class: 'card form-grid', onsubmit: add }, field('Offer', name), field('Starts', start), field('Ends (switch off)', end), h('button', { class: 'btn', text: 'Add offer' }))))
   }
 
   // ---------- Numbers ----------
   function numbersView() {
-    const r = state.desk?.rates, cur = r?.current
-    const live = { dispute: cur ? pct(cur.disputeRate) : null, refpct: cur ? pct(cur.refundRate) : null, aov: cur?.aov ? money(cur.aov) : null }
+    const b = state.brand
+    need('rates', 'month')
+    const cur = state.shop[b].rates_month, r = null
+    const live = { dispute: cur?.disputeRate != null ? pct(cur.disputeRate) : cur?.disputesError ? 'needs access' : null, refpct: cur?.refundPlusRate != null ? pct(cur.refundPlusRate) : null, aov: cur?.orders ? money(cur.revenue / cur.orders) : null }
+    const nid = (k) => (b === 'INN' || k === 'soft' ? 'num_' + k : `num_${b}_${k}`)
     const by = Object.fromEntries((state.items?.number || []).map((n) => [n.id, n]))
     const un = tasks().filter((t) => t.area === 'Unowned SOP')
     return h('div', null,
-      section('Calvin\'s numbers', 'Live where the system has it; type the rest in every Friday before the call.', null,
+      brandBar('Numbers'),
+      section(`Calvin\'s numbers · ${BN[b]}`, 'Live from Shopify where it can be read (this month); type the rest in every Friday before the call.', null,
         h('div', { class: 'card scrollx' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Number', 'Target', 'Live (this month)', 'Your figure', 'As of'].map((x) => h('th', { text: x })))),
-          h('tbody', null, NUMS.map(([k, l, t]) => { const n = by['num_' + k] || {}; return h('tr', null, h('td', null, h('b', { text: l })), h('td', { class: 'mono', text: t }), h('td', { text: live[k] || '–' }), h('td', null, h('input', { value: n.value || '', placeholder: '–', style: 'width:110px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface)', onchange: (e) => save('number', { value: e.target.value, asOf: today() }, 'num_' + k) })), h('td', null, n.asOf ? h('span', { class: 'tag' + (dayDiff(n.asOf) < -7 ? ' warn' : ''), text: fmtDue(n.asOf) }) : h('span', { class: 'muted', text: 'not set' }))) })))),
+          h('tbody', null, NUMS_BY[b].map(([k, l, t]) => { const n = by[nid(k)] || {}; return h('tr', null, h('td', null, h('b', { text: l })), h('td', { class: 'mono', text: t }), h('td', { text: live[k] || '–' }), h('td', null, h('input', { value: n.value || '', placeholder: '–', style: 'width:110px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface)', onchange: (e) => save('number', { value: e.target.value, asOf: today() }, nid(k)) })), h('td', null, n.asOf ? h('span', { class: 'tag' + (dayDiff(n.asOf) < -7 ? ' warn' : ''), text: fmtDue(n.asOf) }) : h('span', { class: 'muted', text: 'not set' }))) })))),
         r?.error ? h('div', { class: 'note', text: r.error }) : null),
       section('Written as yours, but nobody is doing them', 'Each one now has a date. Tick them off in Deadlines.', null,
         h('div', { class: 'card' }, UNOWNED.map((u) => { const t = un.find((x) => x.title === u); return h('div', { class: 'task tagged' + (t && t.status !== 'done' && t.due && dayDiff(t.due) < 0 ? ' late' : '') }, h('span', { class: 'tag ' + (t?.status === 'done' ? 'good' : t ? '' : 'warn'), text: t?.status === 'done' ? 'Covered' : t ? 'Dated' : 'No date' }), h('div', { class: 't', text: u }), h('div', { class: 'due', text: t ? fmtDue(t.due) : '' })) }))))
