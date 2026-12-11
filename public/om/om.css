@@ -97,3 +97,8 @@ a.ord { font-weight: 500; text-decoration: underline dotted; text-underline-offs
 :root[data-brand="INN"] .top{box-shadow:inset 0 -3px 0 #0f2f5c}
 .tdetail.one{grid-template-columns:1fr}
 tr.untagged td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+
+.mailsum{display:grid;gap:4px;font-size:14px;margin-bottom:8px}
+.mailthread{border-top:1px solid var(--line,#e6e0d4);padding:8px 0}
+.mailthread .mt-head{font-size:14px;overflow-wrap:anywhere}
+.mailthread .said{font-size:14px;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:9em;overflow:auto}

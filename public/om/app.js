@@ -526,7 +526,38 @@
         row('Tracking', o.fulfillments?.length ? o.fulfillments.map((f) => h('div', null, `${lowStatus(f.status)} · shipped ${fmtWhen(f.at)}${f.deliveredAt ? ' · delivered ' + fmtWhen(f.deliveredAt) : ''} `, f.tracking.length ? f.tracking.map((t) => (t.url ? h('a', { href: t.url, target: '_blank', rel: 'noopener', text: `${t.company || ''} ${t.number || ''}` }) : `${t.company || ''} ${t.number || 'no tracking number'}`)) : 'no tracking number')) : 'Not shipped yet'),
         row('Refunds', o.refunds?.length ? o.refunds.map((r) => h('div', { text: `${money(r.amount)} on ${fmtWhen(r.at)}${r.note ? ' · ' + r.note : ''}` })) : null),
         row('Tags', o.tags?.length ? o.tags.join(', ') : null), row('Note', o.note)),
-      h('div', { class: 'row-actions' }, ext(o.link, 'Open in Shopify'), h('button', { class: 'btn sm', text: 'Write to Zendrop', onclick: () => { zendrop.order = o.name; zendrop.paid = (o.createdAt || '').slice(0, 10); zendrop.issue = o.fulfillments?.length ? 'No tracking uploaded' : 'Not fulfilled'; state.order = null; setView('fulfil'); setTimeout(() => { const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 50) } })))
+      h('div', { class: 'row-actions' }, ext(o.link, 'Open in Shopify'), h('button', { class: 'btn sm', text: 'Write to Zendrop', onclick: () => { const m = mailOf(o); zendrop.order = o.name; zendrop.paid = (o.createdAt || '').slice(0, 10); zendrop.issue = m?.hold && !o.fulfillments?.length ? 'Hold: customer asked to cancel or refund' : o.fulfillments?.length ? 'No tracking uploaded' : 'Not fulfilled'; zendrop.cb = !!m?.chargeback; state.order = null; setView('fulfil'); setTimeout(() => { const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 50) } })),
+      mailBlock(o))
+  }
+  // Support emails behind an order, loaded when the order is opened.
+  const mailKey = (o) => o.name
+  function mailOf(o) { return (state.mail || {})[mailKey(o)] }
+  async function loadMail(o) {
+    state.mail = state.mail || {}; const k = mailKey(o)
+    if (state.mail[k]) return
+    state.mail[k] = { loading: true }
+    const b = o.brand || (/^#?SER/i.test(o.name) ? 'SER' : 'INN')
+    try { state.mail[k] = await api(`/api/om/emails?brand=${b}&order=${encodeURIComponent(o.name || '')}&email=${encodeURIComponent(o.email || '')}&name=${encodeURIComponent(o.customer || '')}`) } catch (e) { state.mail[k] = { error: e.message } }
+    render()
+  }
+  function mailBlock(o) {
+    const m = mailOf(o)
+    if (!m) setTimeout(() => loadMail(o), 0)
+    const head = h('h3', { style: 'font-size:15px;margin:16px 0 6px', text: 'Customer emails' })
+    if (!m || m.loading) return h('div', null, head, h('p', { class: 'muted', text: 'Looking in the support inbox…' }))
+    if (m.error) return h('div', null, head, h('p', { class: 'muted', text: 'Could not read the support inbox: ' + m.error }))
+    if (m.notConnected) return h('div', null, head, h('p', { class: 'muted', text: m.reason }))
+    if (!m.count) return h('div', null, head, h('p', { class: 'muted', text: 'No emails from this customer or about this order in the synced support inbox.' }), m.searchLink ? h('div', { class: 'row-actions' }, ext(m.searchLink, 'Search Gmail anyway')) : null)
+    const day = (d) => (d ? fmtWhen(d) : '–')
+    const summary = h('div', { class: 'mailsum' },
+      h('div', null, h('b', { text: 'Asked for: ' }), m.asks.length ? m.asks.map((a) => h('span', { class: 'tag ' + (['chargeback', 'reaction', 'refund', 'cancel', 'subscription'].includes(a.key) ? 'bad' : ''), style: 'margin-right:6px', text: a.label })) : 'nothing specific found in the emails'),
+      m.latest ? h('div', null, h('b', { text: 'Latest: ' }), `${day(m.latest.at)}${m.latest.asks.length ? ' · ' + m.latest.asks.map((a) => a.label.toLowerCase()).join(', ') : ''} · `, h('span', { class: 'tag ' + (m.waiting ? 'bad' : 'good'), text: m.waiting ? 'waiting on our reply' : 'we replied last' })) : null,
+      m.hold && !o.fulfillments?.length ? h('div', { class: 'note', style: 'margin:6px 0 0', text: `The customer asked for ${m.hold.label.toLowerCase()} (${day(m.hold.at)}). Write to Zendrop sets the message to hold the order, not ship it. Check the refund decision first.` }) : null,
+      m.byName ? h('div', { class: 'note', style: 'margin:6px 0 0', text: 'Matched by name only (no email or order-number match). Check it is the same person.' }) : null)
+    const threads = m.threads.map((t) => h('div', { class: 'mailthread' },
+      h('div', { class: 'mt-head' }, h('a', { href: t.link, target: '_blank', rel: 'noopener', text: t.subject }), h('span', { class: 'muted', text: ` · ${day(t.firstIn)} to ${day(t.lastIn)} · ${t.msgsIn} from customer, ${t.msgsOut} from us · matched by ${t.matchedBy}` })),
+      t.said ? h('div', { class: 'said', text: '\u201c' + t.said + '\u201d' }) : null))
+    return h('div', null, head, summary, ...threads, h('div', { class: 'row-actions' }, ext(m.searchLink, 'All emails from this customer')))
   }
   function orderPop() {
     const o = state.order
@@ -538,9 +569,9 @@
   }
   const zendrop = { order: '', paid: '', issue: 'Not fulfilled', cb: false }
   function zText() {
-    const ask = { 'Not fulfilled': 'Please fulfil it today and send the tracking number.', 'No tracking uploaded': 'Please upload the tracking number today.', 'Tracking not moving': 'Please open a trace with the carrier and tell us where the parcel is.', 'Wrong item sent': 'Please send the correct item and confirm the new tracking.', Damaged: 'Please send a replacement and confirm the new tracking.' }[zendrop.issue]
+    const ask = { 'Hold: customer asked to cancel or refund': 'Please hold this order and do not ship it until we confirm. If it has already left the warehouse, send us the tracking number today.', 'Not fulfilled': 'Please fulfil it today and send the tracking number.', 'No tracking uploaded': 'Please upload the tracking number today.', 'Tracking not moving': 'Please open a trace with the carrier and tell us where the parcel is.', 'Wrong item sent': 'Please send the correct item and confirm the new tracking.', Damaged: 'Please send a replacement and confirm the new tracking.' }[zendrop.issue]
     const paid = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
-    return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. Problem: ${zendrop.issue.toLowerCase()}.\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
+    return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. ${zendrop.issue === 'Hold: customer asked to cancel or refund' ? 'The customer has asked us to cancel or refund it.' : 'Problem: ' + zendrop.issue.toLowerCase() + '.'}\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
   }
   function orderRow(o) {
     const k = 'o' + o.id, open = state.open.has(k)
@@ -567,7 +598,7 @@
     const field = (l, el) => h('div', { class: 'field' }, h('label', { text: l }), el)
     const zo = h('input', { value: zendrop.order, oninput: (e) => { zendrop.order = e.target.value; out.value = zText() } })
     const zp = h('input', { type: 'date', value: zendrop.paid, oninput: (e) => { zendrop.paid = e.target.value; out.value = zText() } })
-    const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
+    const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged', 'Hold: customer asked to cancel or refund'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
     const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; out.value = zText() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
     const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Sharmaine, Rachel or Roman at Zendrop.' })
     const synced = f ? (state.syncError ? `Order sync failed: ${state.syncError}. This list may be out of date.` : `From the synced order copy, newest change ${fmtWhen(f.lastOrderUpdate)}. Open an order to see it live.`) : null
