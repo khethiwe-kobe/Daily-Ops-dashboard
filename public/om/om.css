@@ -102,3 +102,19 @@ tr.untagged td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
 .mailthread{border-top:1px solid var(--line,#e6e0d4);padding:8px 0}
 .mailthread .mt-head{font-size:14px;overflow-wrap:anywhere}
 .mailthread .said{font-size:14px;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:9em;overflow:auto}
+
+/* Learning */
+.lessons{display:grid;gap:12px}
+.lesson{display:grid;gap:4px}
+.lesson .l-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.lesson h3{color:var(--ink);font-size:15px;margin:0;overflow-wrap:anywhere}
+.lesson .m{color:var(--muted);font-size:12px;margin-top:4px}
+.lesson.done h3{color:var(--ink-2)}
+.lesson .l-st button{padding:4px 9px;font-size:12px}
+.lesson .row-actions{margin-top:8px}
+.lesson .l-body{margin-top:8px;border-top:1px solid var(--hair);padding-top:4px;font-size:13.5px}
+.lesson .l-body h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:12px 0 4px}
+.lesson .l-body p{margin:0}
+.lesson .l-body .pre{white-space:pre-wrap}
+.lesson .l-body ul{margin:0;padding-left:18px;display:grid;gap:4px}
+.ledit textarea.box{min-height:70px}
