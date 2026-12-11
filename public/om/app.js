@@ -7,7 +7,7 @@
   const LS_TOKEN = 'innaderm.token'
   const LS_THEME = 'innaderm.theme'
   const LS_VIEW = 'om.view'
-  const TABS = [['today', 'Today'], ['subs', 'Subscriptions'], ['fulfil', 'Fulfilment'], ['risk', 'Chargebacks & CS'], ['money', 'Refunds'], ['offers', 'Offers'], ['deadlines', 'Deadlines'], ['numbers', 'Numbers']]
+  const TABS = [['today', 'Today'], ['subs', 'Subscriptions'], ['fulfil', 'Fulfilment'], ['risk', 'Chargebacks & CS'], ['money', 'Refunds'], ['offers', 'Offers'], ['deadlines', 'Deadlines'], ['learning', 'Learning'], ['numbers', 'Numbers']]
   const AREAS = ['Fulfilment', 'CS and chargebacks', 'Subscriptions', 'Money', 'Reputation', 'Offers and sites', 'Systems', 'Research', 'Calvin', 'Unowned SOP']
   const SUB_REASONS = ['Didn\'t know it was a subscription', 'Have enough product', 'Too expensive', 'No results yet', 'Side effect or reaction', 'Wrong email or duplicate', 'Travelling or away', 'Payment problem', 'Other']
   const REF_REASONS = ['Not received / lost', 'Damaged', 'Wrong item', 'No results', 'Skin reaction', 'Subscription charge', 'Goodwill', 'Other']
@@ -82,7 +82,7 @@
     token: safeGet(LS_TOKEN), me: null, denied: null,
     view: TABS.some(([v]) => v === location.hash.slice(1)) ? location.hash.slice(1) : (TABS.some(([v]) => v === safeGet(LS_VIEW)) ? safeGet(LS_VIEW) : 'today'),
     items: null, desk: null, subs: null, settings: {}, errors: {}, loading: {},
-    subQ: 'open', subSearch: '', brand: safeGet('om.brand') === 'SER' ? 'SER' : 'INN', shop: { INN: {}, SER: {} }, access: null, rateP: 'month', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null,
+    subQ: 'open', subSearch: '', brand: safeGet('om.brand') === 'SER' ? 'SER' : 'INN', shop: { INN: {}, SER: {} }, access: null, rateP: 'month', drafts: {}, open: new Set(), area: 'All', refP: 'month', repP: 'week', order: null, lq: 'open', ledit: null,
   }
   function safeGet(k) { try { return localStorage.getItem(k) } catch { return null } }
   function safeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
@@ -236,7 +236,7 @@
     app.append(topBar())
     const wrap = h('main', { class: 'wrap' })
     if (state.denied) wrap.append(h('div', { class: 'banner', text: 'This page is for the Operations Manager. Your key opens the Innaderm dashboard instead.' }), h('p', null, h('a', { href: '/innaderm', text: 'Go to Innaderm Ops' })))
-    else wrap.append(({ today: todayView, subs: subsView, fulfil: fulfilView, risk: riskView, money: moneyView, offers: offersView, deadlines: deadlinesView, numbers: numbersView })[state.view]())
+    else wrap.append(({ today: todayView, subs: subsView, fulfil: fulfilView, risk: riskView, money: moneyView, offers: offersView, deadlines: deadlinesView, learning: learningView, numbers: numbersView })[state.view]())
     app.append(wrap)
     if (state.order) app.append(orderPop())
     scrollTo(0, y)
@@ -348,6 +348,91 @@
       section('Add a deadline', null, null, h('form', { class: 'card form-grid', onsubmit: add },
         h('div', { class: 'field', style: 'grid-column:span 2' }, h('label', { text: 'What' }), title), h('div', { class: 'field' }, h('label', { text: 'Area' }), area),
         h('div', { class: 'field' }, h('label', { text: 'Due' }), due), h('label', { class: 'field', style: 'display:flex;gap:8px;align-items:center' }, nb, 'NB priority'), h('button', { class: 'btn', text: 'Add' }))))
+  }
+
+  // ---------- Learning ----------
+  // Every video, module or course part to watch, with notes, takeaways and her own feedback.
+  const LST = [['todo', 'To watch'], ['doing', 'In progress'], ['done', 'Done']]
+  const LTYPES = ['video', 'module', 'course part']
+  const fmtD = (s) => (s ? parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+  const lessons = () => (state.items?.learning || [])
+  function setLStatus(x, st) { save('learning', st === 'done' ? { status: 'done', finished: x.finished || today() } : { status: st, finished: null }, x.id, true) }
+  function learnForm(x) {
+    const v = x || {}
+    const f = {
+      title: h('input', { required: true, value: v.title || '', placeholder: 'e.g. Copywriting course, Part 4' }),
+      type: h('select', null, LTYPES.map((t) => h('option', { value: t, text: t[0].toUpperCase() + t.slice(1), selected: (v.type || 'video') === t }))),
+      by: h('input', { value: v.by || '', placeholder: 'e.g. Calvin' }),
+      assigned: h('input', { type: 'date', value: v.assigned || today() }),
+      where: h('input', { value: v.where || '', placeholder: 'e.g. ClickUp thread' }),
+      link: h('input', { type: 'url', value: v.link || '', placeholder: 'https://…' }),
+      status: h('select', null, LST.map(([k, l]) => h('option', { value: k, text: l, selected: (v.status || 'todo') === k }))),
+      finished: h('input', { type: 'date', value: v.finished || '' }),
+      notesLink: h('input', { type: 'url', value: v.notesLink || '', placeholder: 'https://… (optional)' }),
+    }
+    const big = x ? {
+      summary: h('textarea', { class: 'box', rows: 4, value: v.summary || '' }),
+      takeaways: h('textarea', { class: 'box', rows: 6, value: (v.takeaways || []).join('\n') }),
+      actions: h('textarea', { class: 'box', rows: 3, value: v.actions || '' }),
+    } : null
+    const field = (l, el, wide) => h('div', { class: 'field', style: wide ? 'grid-column:1/-1' : null }, h('label', { text: l }), el)
+    const submit = async (e) => {
+      e.preventDefault()
+      const d = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]))
+      if (d.status === 'done' && !d.finished) d.finished = today()
+      if (d.status !== 'done') d.finished = null
+      if (big) { d.summary = big.summary.value; d.takeaways = big.takeaways.value.split('\n'); d.actions = big.actions.value }
+      await save('learning', d, x?.id, !!x)
+      if (x) { state.ledit = null; render() } else e.target.reset()
+    }
+    return h('form', { class: 'card form-grid' + (x ? ' ledit' : ''), onsubmit: submit },
+      field('Title', f.title, true), field('Type', f.type), field('Assigned by', f.by), field('Date assigned', f.assigned), field('Where', f.where),
+      field('Link', f.link), field('Status', f.status), field('Date finished', f.finished), field('Full notes link', f.notesLink),
+      big ? [field('Summary', big.summary, true), field('Key takeaways (one per line)', big.takeaways, true), field('Actions for us', big.actions, true)] : null,
+      h('div', { class: 'row-actions', style: 'grid-column:1/-1;margin:0' }, h('button', { class: 'btn', text: x ? 'Save' : 'Add' }),
+        x ? h('button', { type: 'button', class: 'btn ghost', text: 'Cancel', onclick: () => { state.ledit = null; render() } }) : null,
+        x ? h('button', { type: 'button', class: 'btn ghost', style: 'margin-left:auto', text: 'Delete', onclick: async () => {
+          if (!confirm(`Delete "${x.title}"?`)) return
+          await api('/api/om/items', { method: 'POST', body: { kind: 'learning', id: x.id, delete: true } })
+          state.items.learning = lessons().filter((y) => y.id !== x.id); state.ledit = null; render()
+        } }) : null))
+  }
+  function lessonCard(x) {
+    if (state.ledit === x.id) return learnForm(x)
+    const ok = 'L' + x.id, open = state.open.has(ok), dk = 'fb_' + x.id
+    const draft = state.drafts[dk], fb = draft ?? x.feedback ?? ''
+    const meta = [x.by ? `Assigned by ${x.by}` : null, x.assigned ? fmtD(x.assigned) : null, x.where || null].filter(Boolean).join(' · ')
+    const pending = (t) => !t || /^pending/i.test(t)
+    return h('div', { class: 'card lesson ' + x.status },
+      h('div', { class: 'l-head' },
+        h('div', null, h('h3', { text: x.title }),
+          h('div', { class: 'm' }, h('span', { class: 'tag', text: x.type }), ' ', meta,
+            x.status === 'done' && x.finished ? h('span', { class: 'tag good', style: 'margin-left:6px', text: `Done ${fmtD(x.finished)}` }) : null)),
+        h('div', { class: 'seg l-st', role: 'group', 'aria-label': 'Status' }, LST.map(([k, l]) => h('button', { 'aria-pressed': String(x.status === k), text: l, onclick: () => x.status !== k && setLStatus(x, k) })))),
+      h('div', { class: 'row-actions' }, ext(x.link, 'Open'), ext(x.notesLink, 'Full notes'),
+        h('button', { class: 'btn ghost sm', text: open ? 'Hide notes' : 'Notes and feedback', onclick: () => { open ? state.open.delete(ok) : state.open.add(ok); render() } }),
+        h('button', { class: 'btn ghost sm', text: 'Edit', onclick: () => { state.ledit = x.id; render() } }),
+        !open && x.status === 'done' && !(x.feedback || '').trim() ? h('span', { class: 'tag warn', text: 'No feedback yet' }) : null),
+      open ? h('div', { class: 'l-body' },
+        h('h4', { text: 'Summary' }), pending(x.summary) ? h('p', { class: 'muted', text: x.summary || 'Not written yet.' }) : h('p', { class: 'pre', text: x.summary }),
+        h('h4', { text: 'Key takeaways' }), (x.takeaways || []).length ? h('ul', null, x.takeaways.map((t) => h('li', { text: t }))) : h('p', { class: 'muted', text: 'None yet.' }),
+        h('h4', { text: 'Actions for us' }), x.actions ? h('p', { class: 'pre', text: x.actions }) : h('p', { class: 'muted', text: 'None yet.' }),
+        h('h4', { text: 'My notes and feedback' }),
+        h('textarea', { class: 'box', id: dk, rows: 5, value: fb, placeholder: 'What you thought of it, what to use, what to ask Calvin…', oninput: (e) => { state.drafts[dk] = e.target.value } }),
+        h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', text: 'Save feedback', onclick: async () => { await save('learning', { feedback: state.drafts[dk] ?? fb }, x.id, true); delete state.drafts[dk]; render() } }),
+          draft != null && draft !== (x.feedback || '') ? h('span', { class: 'hint', text: 'Not saved yet' }) : null)) : null)
+  }
+  function learningView() {
+    const all = lessons().slice().sort((a, b) => ({ doing: 0, todo: 1, done: 2 }[a.status] - { doing: 0, todo: 1, done: 2 }[b.status]) || String(b.assigned || '').localeCompare(a.assigned || ''))
+    const n = (st) => all.filter((x) => (st === 'open' ? x.status !== 'done' : x.status === st)).length
+    const list = all.filter((x) => state.lq === 'all' || (state.lq === 'open' ? x.status !== 'done' : x.status === state.lq))
+    const chip = (k, l, c) => h('button', { class: 'q' + (state.lq === k ? ' on' : ''), onclick: () => { state.lq = k; render() } }, l, h('b', { text: String(c) }))
+    return h('div', null,
+      section('Learning', 'Every video, module or course part you have to watch. Tick it off, then write what you took from it.', null,
+        h('div', { class: 'queues' }, chip('open', 'Not done', n('open')), chip('doing', 'In progress', n('doing')), chip('todo', 'To watch', n('todo')), chip('done', 'Done', n('done')), chip('all', 'All', all.length)),
+        errBox('items', 'Could not load'),
+        state.items ? (list.length ? h('div', { class: 'lessons' }, list.map(lessonCard)) : h('div', { class: 'card empty', text: state.lq === 'open' ? 'Nothing left to watch.' : 'Nothing here.' })) : h('div', { class: 'card empty', text: 'Loading…' })),
+      section('Add something to watch', null, null, learnForm(null)))
   }
 
   // ---------- Subscriptions ----------
