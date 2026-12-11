@@ -1,12 +1,12 @@
 import { admin, fail, ok } from '../_auth'
-import { access, brandOf, fulfilment, logAccessTasks, offers, rates } from '../../../../lib/om/shop'
+import { access, brandOf, disputeLink, fulfilment, logAccessTasks, offers, rates } from '../../../../lib/om/shop'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 // Live Shopify parts of the Command Center, per brand:
-// ?part=access | fulfil | rates&period=month|last|30 | offers, &brand=INN|SER
+// ?part=access | fulfil | rates&period=month|last|30 | offers | dlink, &brand=INN|SER
 export async function GET(request) {
   const a = await admin(request); if (a.error) return a.error
   const u = new URL(request.url)
@@ -23,6 +23,7 @@ export async function GET(request) {
     if (part === 'fulfil') return ok(await fulfilment(brand))
     if (part === 'rates') return ok(await rates(brand, ['month', 'last', '30'].includes(u.searchParams.get('period')) ? u.searchParams.get('period') : 'month'))
     if (part === 'offers') return ok(await offers(brand))
+    if (part === 'dlink') return ok(await disputeLink(brand))
     return Response.json({ error: 'unknown part' }, { status: 400 })
   } catch (e) { return fail(e) }
 }

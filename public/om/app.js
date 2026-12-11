@@ -590,6 +590,31 @@
           h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', text: 'Copy message', onclick: async () => { try { await navigator.clipboard.writeText(out.value); copyMsg.textContent = 'Copied.' } catch { out.select(); copyMsg.textContent = 'Press Ctrl+C to copy.' } } }), copyMsg))))
   }
 
+  // Disputes split by the kind of order they were raised on (renewal, first subscription order, one-time).
+  const DTYPE = { renewal: 'Subscription renewal', first: 'First subscription order', 'one-time': 'One-time order', unknown: 'Order not readable' }
+  function dlinkSection(b) {
+    need('dlink')
+    const d = state.shop[b].dlink, lk = `shop_${b}_dlink`
+    if (!d) return section('Disputes by order type', 'Since subscriptions started on 1 Sep.', null, h('div', { class: 'card' }, h('div', { class: 'empty', text: state.loading[lk] ? 'Reading Shopify disputes…' : state.errors[lk] ? 'Could not read disputes: ' + state.errors[lk] : 'Not read yet' })))
+    if (d.notConnected) return null
+    const types = ['renewal', 'first', 'one-time', 'unknown'].filter((t) => t !== 'unknown' || d.byType.unknown.disputes)
+    const total = d.rows.length
+    const top = (r) => Object.entries(r).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${lowStatus(k)} ${n}`).join(', ') || '–'
+    const per100 = (t) => t.orders ? (t.onNewOrders / t.orders * 100).toFixed(2) : '–'
+    const subs = d.byType.renewal.disputes + d.byType.first.disputes
+    return section('Disputes by order type', `Every Shopify Payments dispute opened since 1 Sep, matched to its order. ${total ? Math.round(subs / total * 100) + '% came from subscription orders.' : ''} PayPal not included.`, d.checkedAt ? `Checked ${fmtWhen(d.checkedAt)}` : null,
+      h('div', { class: 'card scrollx' }, total ? h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Order type', 'Disputes', 'Share', 'Amount', 'Orders since 1 Sep', 'Per 100 orders', 'Top reasons'].map((x, i) => h('th', { class: i && i < 6 ? 'num' : null, text: x })))),
+        h('tbody', null, types.map((k) => { const t = d.byType[k]; return h('tr', null, h('td', { text: DTYPE[k] }), h('td', { class: 'num', text: String(t.disputes) }), h('td', { class: 'num', text: Math.round(t.disputes / total * 100) + '%' }), h('td', { class: 'num', text: money(t.amount) }), h('td', { class: 'num', text: t.orders == null ? '–' : String(t.orders) }), h('td', { class: 'num', text: k === 'unknown' ? '–' : per100(t) }), h('td', { text: top(t.reasons) })) }))) : h('div', { class: 'empty', text: 'No disputes since 1 Sep.' }),
+        d.denominators ? h('div', { class: 'hint', text: `Per 100 orders counts only disputes on orders placed since 1 Sep. ${d.denominators}.${d.complete ? '' : ' Shopify returned more disputes than this page reads; the oldest are left out.'}` }) : null),
+      total ? h('div', { class: 'card scrollx', style: 'margin-top:12px' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Month opened', 'Renewal', 'First sub order', 'One-time', 'Not readable'].map((x, i) => h('th', { class: i ? 'num' : null, text: x })))),
+        h('tbody', null, d.months.map((m) => h('tr', null, h('td', { text: m.month }), ...['renewal', 'first', 'one-time', 'unknown'].map((k) => h('td', { class: 'num', text: String(m[k]) }))))))) : null,
+      total ? h('details', { class: 'card', style: 'margin-top:12px' }, h('summary', { text: `All ${total} disputes` }), h('div', { class: 'scrollx' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Order', 'Opened', 'Order type', 'Reason', 'Status', 'Amount'].map((x, i) => h('th', { class: i === 5 ? 'num' : null, text: x })))),
+        h('tbody', null, d.rows.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: DTYPE[x.type] }), h('td', { text: lowStatus(x.reason) }), h('td', { text: lowStatus(x.status) }), h('td', { class: 'num', text: money(x.amount) }))))))) : null)
+  }
+
   // ---------- Chargebacks & CS ----------
   function riskView() {
     const b = state.brand
@@ -623,6 +648,7 @@
         h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Last month' }), h('div', { class: 'v', text: prev?.disputeRate == null ? '–' : pct(prev.disputeRate) }), h('div', { class: 's', text: prev?.disputeRate == null ? (rateWhy(prev) || '') : `${prev.disputes} disputes on ${prev.orders} orders` })),
         h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Disputes needing a response' }), h('div', { class: 'v', style: open.some((x) => x.status === 'NEEDS_RESPONSE') ? 'color:#ff8f7d' : null, text: cur?.openDisputes ? String(open.filter((x) => x.status === 'NEEDS_RESPONSE').length) : '–' }), h('div', { class: 's', text: cur?.openDisputes ? `${open.filter((x) => x.status === 'UNDER_REVIEW').length} under review` : 'needs dispute access' })),
         h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Risky emails waiting' }), h('div', { class: 'v', style: Array.isArray(risk) && risk.some((x) => x.waiting) ? 'color:#ff8f7d' : null, text: Array.isArray(risk) ? String(risk.filter((x) => x.waiting).length) : '–' }), h('div', { class: 's', text: b === 'INN' ? 'dispute, legal or reaction' : 'inbox not connected' }))),
+      dlinkSection(b),
       cur?.openDisputes ? section('Open disputes in Shopify', 'Live. Evidence goes in before the due date; log each as a case below with its root cause.', null,
         h('div', { class: 'card scrollx' }, open.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Order', 'Opened', 'Type', 'Reason', 'Status', 'Evidence due', 'Amount'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))),
           h('tbody', null, open.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: lowStatus(x.type) }), h('td', { text: lowStatus(x.reason) }), h('td', null, h('span', { class: 'tag ' + (x.status === 'NEEDS_RESPONSE' ? 'bad' : ''), text: lowStatus(x.status) })), h('td', { text: x.due ? fmtDue(x.due) : '–' }), h('td', { class: 'num', text: money(x.amount) }))))) : h('div', { class: 'empty', text: 'No open disputes.' }))) : null,
