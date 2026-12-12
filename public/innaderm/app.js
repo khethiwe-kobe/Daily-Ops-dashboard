@@ -1311,7 +1311,7 @@
     wrap.append(team)
 
     // Risk
-    const risk = h('section', { class: 'section' }, h('div', { class: 'sec-head' }, h('h2', { text: 'Dispute risk' }), h('span', { class: 'why', text: 'Tickets mentioning a chargeback, the bank, the BBB, a lawyer or a skin/stomach reaction. These go to Calvin the same day.' })))
+    const risk = h('section', { class: 'section' }, h('div', { class: 'sec-head' }, h('h2', { text: 'Dispute risk' }), h('span', { class: 'why', text: 'Tickets mentioning a chargeback, the bank, the BBB, a lawyer or a skin/stomach reaction. Escalate these to Khethiwe the same day.' })))
     risk.append(h('div', { class: 'card' }, c.risk.length ? h('div', { class: 'list' }, c.risk.map((r) => h('div', { class: 'it' },
       h('span', null, h('a', { href: r.link, target: '_blank', rel: 'noopener', text: r.subject }), ' ', h('span', { class: 'm' }, r.category, r.customer ? ' · ' : null, customerEl(r), ` · ${fmtDate(r.at)}`), ' ', r.flags.map((f) => tag(FLAG_LABEL[f] || f, 'bad'))),
       r.waiting ? tag('Waiting', 'bad') : tag('Replied', 'good'))))
@@ -1404,12 +1404,12 @@
 
   // ---------- Support board (work the Innaderm inbox, like the Serentia board) ----------
   const LS_SIGNER = 'innaderm.signer'
-  // Khethiwe, 6 Nov 2026: every pause/cancel escalation goes to her in ClickUp;
-  // she assigns Calvin herself when needed. Mirrors isCancellation() in lib/innaderm/csboard.js.
+  // Khethiwe, 12 Dec 2026: every escalation goes to her in ClickUp; only she
+  // assigns Calvin. 'With Calvin' stays for older tickets.
   const ESCALATED = ['With Calvin', 'With Khethiwe']
   const CANCEL_REASON = 'Pause or cancel subscription (Loop)'
-  const escalationTarget = (reason, category) => (reason === CANCEL_REASON || (category === 'Cancel order' && !['Adverse reaction', 'Chargeback or dispute'].includes(reason)) ? 'Khethiwe' : 'Calvin')
-  const escalatedTo = (t) => (t.clickup?.assignees?.length ? t.clickup.assignees.join(', ') : t.status === 'With Khethiwe' ? 'Khethiwe' : 'Calvin')
+  const escalationTarget = () => 'Khethiwe'
+  const escalatedTo = (t) => (t.clickup?.assignees?.length ? t.clickup.assignees.join(', ') : t.status === 'With Calvin' ? 'Calvin' : 'Khethiwe')
   const QUEUES = [
     ['reply', 'Needs reply', (t) => t.needsReply && !ESCALATED.includes(t.status)],
     ['back', 'They replied', (t) => t.needsReply && (t.reopened || (t.msgsOut > 0 && t.statusSet))],
@@ -1758,8 +1758,8 @@
       return box
     }
     if (!state.escalating || state.escalating !== t.id) {
-      box.append(h('button', { class: 'btn ghost sm', text: 'Escalate', title: b.clickupReady ? 'Creates a task in ClickUp Founder Escalations' : 'Needs INNADERM_CLICKUP_TOKEN in Vercel', disabled: !b.clickupReady && !DEMO, onclick: () => { state.escalating = t.id; render() } }),
-        b.clickupReady || DEMO ? h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Pauses and cancellations go to Khethiwe. Refunds over the limit, reactions, disputes and anything else go to Calvin.' }) : h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Add INNADERM_CLICKUP_TOKEN in Vercel to turn this on.' }))
+      box.append(h('button', { class: 'btn ghost sm', text: 'Escalate to Khethiwe', title: b.clickupReady ? 'Creates a task in ClickUp Founder Escalations' : 'Needs INNADERM_CLICKUP_TOKEN in Vercel', disabled: !b.clickupReady && !DEMO, onclick: () => { state.escalating = t.id; render() } }),
+        b.clickupReady || DEMO ? h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Every escalation goes to Khethiwe. She brings in Calvin when needed.' }) : h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Add INNADERM_CLICKUP_TOKEN in Vercel to turn this on.' }))
       return box
     }
     const preReason = ['R1', 'R9'].includes(ra?.row) && !ra?.escalate ? CANCEL_REASON : ra?.escalate ? (ra.row === 'R7' ? 'Adverse reaction' : ['R12', 'R13'].includes(ra.row) ? 'Chargeback or dispute' : ['R3', 'R4', 'R5'].includes(ra.row) ? 'Replacement / reship' : 'Refund approval') : null
@@ -2058,9 +2058,9 @@
     box.append(h('p', { class: 'rdecide' }, h('b', { text: 'Policy: ' }), ra.def.policy))
     box.append(h('p', { class: 'rdecide' }, h('b', { text: 'Next step: ' }), ra.decision))
     if (ra.escalate) {
-      box.append(h('div', { class: 'rcalvin' }, h('b', { text: 'Needs Calvin: ' }), ra.escalate,
-        !t.clickup ? h('button', { class: 'btn sm ghost', style: 'margin-left:8px', text: 'Send to Calvin', onclick: () => { state.escalating = t.id; render() } }) : null))
-    } else box.append(h('div', { class: 'rok', text: 'The team can handle this without Calvin.' }))
+      box.append(h('div', { class: 'rcalvin' }, h('b', { text: 'Escalate to Khethiwe: ' }), ra.escalate,
+        !t.clickup ? h('button', { class: 'btn sm ghost', style: 'margin-left:8px', text: 'Escalate to Khethiwe', onclick: () => { state.escalating = t.id; render() } }) : null))
+    } else box.append(h('div', { class: 'rok', text: 'The team can handle this without escalating.' }))
     return box
   }
 
@@ -2076,7 +2076,7 @@
     const needle = (state.matrixSearch || '').toLowerCase()
     const rows = R.ROWS.filter((r) => !needle || [r.id, r.title, r.policy, r.team, r.calvin].join(' ').toLowerCase().includes(needle))
     const tbl = h('table', { class: 'tbl mtbl' },
-      h('thead', null, h('tr', null, ['#', 'Situation', 'Policy says', 'Team decision (no Calvin)', 'Escalate to Calvin when'].map((x) => h('th', { text: x })))),
+      h('thead', null, h('tr', null, ['#', 'Situation', 'Policy says', 'Team decision (no escalation)', 'Escalate to Khethiwe when'].map((x) => h('th', { text: x })))),
       h('tbody', null, rows.map((r) => h('tr', { id: 'm-' + r.id, class: state.matrixRow === r.id ? 'hl' : '' },
         h('td', null, h('b', { text: r.id })), h('td', null, h('b', { text: r.title })), h('td', { text: r.policy }), h('td', { text: r.team }), h('td', { text: r.calvin })))))
     wrap.append(h('div', { class: 'card', style: 'margin-top:16px' },
@@ -2085,7 +2085,7 @@
       h('p', { class: 'muted', style: 'margin:2px 0 10px' }, 'Before any row, check: is it their first order, the carrier delivery date, any earlier guarantee refund (same person, household, address or card), any chargeback. Open a ticket on the Support board to see these filled in from Shopify.'),
       h('div', { style: 'overflow:auto' }, tbl)))
     wrap.append(h('div', { class: 'grid2', style: 'margin-top:16px' },
-      h('div', { class: 'card' }, h('h2', { text: 'Always send to Calvin' }), h('ul', null, R.ALWAYS_CALVIN.map((x) => h('li', { text: x })))),
+      h('div', { class: 'card' }, h('h2', { text: 'Always escalate to Khethiwe' }), h('ul', null, R.ALWAYS_CALVIN.map((x) => h('li', { text: x })))),
       h('div', { class: 'card' }, h('h2', { text: R.STATUS.approved ? 'Decided' : 'Waiting on Calvin' }), h('ol', null, R.DECISIONS.map((x) => h('li', { text: x }))),
         (R.DECIDED || []).length ? h('h3', { style: 'margin-top:12px', text: 'Also decided by Calvin, 26 Oct' }) : null,
         (R.DECIDED || []).length ? h('ul', { class: 'notes' }, R.DECIDED.map((x) => h('li', { text: x }))) : null)))
@@ -2117,8 +2117,8 @@
     const tplDemo = [
       { key: 'wismo', title: 'Where is my order', categories: ['Where is my order'], approved: true, checklist: 'Check the order line matches Shopify.', body: "Hi {first_name},\n\nThank you for reaching out, and sorry for the wait.\n\n{order_status}\n\nIf anything looks off, just reply here and I'll chase it for you.\n\n{agent}\nInnaderm" },
       { key: 'sub_change', title: 'Subscription: wants to cancel or pause', categories: ['Subscription'], approved: true, checklist: 'If they confirm: escalate to Khethiwe (Loop).', body: "Hi {first_name},\n\nThanks for letting me know. Before I make any changes, may I ask what prompted this? If it's timing or having too many on hand, I can pause your subscription or move your next delivery back instead, so nothing ships until you're ready.\n\n{agent}\nInnaderm" },
-      { key: 'reaction', title: 'Adverse reaction', categories: ['Adverse reaction'], approved: false, checklist: 'Send to Calvin the same day.', body: "Hi {first_name},\n\nI'm really sorry to hear this. Please stop taking the capsules for now, and if the reaction is severe or doesn't settle, please speak to a doctor or pharmacist.\n\n{agent}\nInnaderm" },
-      { key: 'refund', title: 'Refund request (first reply)', categories: ['Refund / return'], approved: false, checklist: 'Any refund needs Calvin.', body: 'Hi {first_name},\n\nThank you for getting in touch...\n\n{agent}\nInnaderm' },
+      { key: 'reaction', title: 'Adverse reaction', categories: ['Adverse reaction'], approved: false, checklist: 'Escalate to Khethiwe the same day.', body: "Hi {first_name},\n\nI'm really sorry to hear this. Please stop taking the capsules for now, and if the reaction is severe or doesn't settle, please speak to a doctor or pharmacist.\n\n{agent}\nInnaderm" },
+      { key: 'refund', title: 'Refund request (first reply)', categories: ['Refund / return'], approved: false, checklist: 'Any refund needs Khethiwe.', body: 'Hi {first_name},\n\nThank you for getting in touch...\n\n{agent}\nInnaderm' },
       { key: 'product_q', title: 'Product question', categories: ['Product question'], approved: false, checklist: 'Only answer from innaderm.com.', body: "Hi {first_name},\n\nThanks for your question!\n\n[ANSWER FROM THE PRODUCT PAGE OR CALVIN]\n\nIf you'd like to give it a try, here's 15% off your order: {discount_code}.\n\n{agent}\nInnaderm" },
       { key: 'general', title: 'General reply', categories: ['Other'], approved: false, body: 'Hi {first_name},\n\n[YOUR REPLY]\n\n{agent}\nInnaderm' },
     ]
