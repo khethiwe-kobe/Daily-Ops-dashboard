@@ -1647,7 +1647,7 @@
         t.orders?.[0] ? tag(t.orders[0].name) : null,
         lastDraft && lastDraft.status === 'created' && lastDraft.stale ? h('span', { class: 'tag bad', title: lastDraft.stale, text: 'Draft out of date' }) :
         lastDraft && lastDraft.action === 'send' && ['pending', 'claimed'].includes(lastDraft.status) ? tag('Sending…', 'warn') : lastDraft && lastDraft.action === 'send' && lastDraft.status === 'sent' && new Date(lastDraft.at) >= new Date(t.lastIn) ? tag(lastDraft.source === 'auto' ? 'Auto-sent' : 'Reply sent', 'good') : lastDraft && ['pending', 'claimed'].includes(lastDraft.status) ? tag('Draft → Gmail…', 'warn') : lastDraft && lastDraft.status === 'created' && new Date(lastDraft.at) >= new Date(t.lastIn) ? tag(lastDraft.source === 'auto' ? 'Auto-draft in Gmail' : 'Draft in Gmail', 'good') : null,
-        t.clickup ? tag(t.clickup.calvinReplied ? 'Answered' : 'With ' + escalatedTo(t), t.clickup.calvinReplied ? 'good' : 'bad') : null),
+        t.clickup ? tag(t.clickup.calvinReplied ? 'Answered' : 'With ' + escalatedTo(t), t.clickup.calvinReplied ? 'good' : 'bad') : t.esc && t.esc.status !== 'done' ? tag(t.esc.answer ? 'Answered' : 'With Khethiwe', t.esc.answer ? 'good' : 'bad') : null),
       h('span', { class: 'st tag ' + (STATUS_CLS[t.status] || ''), text: t.status })))
     if (open) row.append(ticketDetail(t, b))
     return row
@@ -1750,6 +1750,19 @@
 
   function calvinBox(t, b, ra) {
     const box = h('div', { class: 'calvin' })
+    // 12 Dec 2026: escalations go to Khethiwe's dashboard; her answer shows here.
+    if (t.esc && (t.esc.status !== 'done' || t.esc.answer)) {
+      const e = t.esc
+      box.append(h('div', { class: 'lbl', text: `Escalated to Khethiwe by ${e.by || 'the team'} · ${agoTxt(new Date(e.at).toISOString())}${e.status === 'done' ? ' · closed' : ''}` }))
+      if (e.question) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `${e.reason ? e.reason + ': ' : ''}${e.question}` }))
+      if (e.answer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Khethiwe ' }), h('span', { class: 'muted', text: e.answeredAt ? agoTxt(new Date(e.answeredAt).toISOString()) : '' }), h('p', { text: e.answer })))
+      else box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: 'No answer from Khethiwe yet.' }))
+      if (e.calvin) {
+        box.append(h('div', { class: 'muted', style: 'font-size:11.5px;margin-top:6px', text: `Khethiwe asked Calvin${e.calvin.status ? ' · ' + e.calvin.status : ''}` }))
+        for (const cm of e.calvin.comments || []) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin ' }), h('span', { class: 'muted', text: agoTxt(cm.at) }), h('p', { text: cm.text })))
+      }
+      if (e.status !== 'done') return box
+    }
     if (t.clickup) {
       box.append(h('div', { class: 'lbl' }, `With ${escalatedTo(t)} in ClickUp `, h('a', { href: t.clickup.url, target: '_blank', rel: 'noopener', text: 'Open task' }), t.clickup.status ? ` · ${t.clickup.status}` : ''))
       if (t.clickup.error) box.append(h('p', { class: 'muted', text: 'Could not read the task: ' + t.clickup.error }))
@@ -1758,8 +1771,8 @@
       return box
     }
     if (!state.escalating || state.escalating !== t.id) {
-      box.append(h('button', { class: 'btn ghost sm', text: 'Escalate to Khethiwe', title: b.clickupReady ? 'Creates a task in ClickUp Founder Escalations' : 'Needs INNADERM_CLICKUP_TOKEN in Vercel', disabled: !b.clickupReady && !DEMO, onclick: () => { state.escalating = t.id; render() } }),
-        b.clickupReady || DEMO ? h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Every escalation goes to Khethiwe. She brings in Calvin when needed.' }) : h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Add INNADERM_CLICKUP_TOKEN in Vercel to turn this on.' }))
+      box.append(h('button', { class: 'btn ghost sm', text: 'Escalate to Khethiwe', title: "Sends it to Khethiwe's dashboard. Her answer shows here.", onclick: () => { state.escalating = t.id; render() } }),
+        h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Every escalation goes to Khethiwe. Her answer shows here; she brings in Calvin when needed.' }))
       return box
     }
     const preReason = ['R1', 'R9'].includes(ra?.row) && !ra?.escalate ? CANCEL_REASON : ra?.escalate ? (ra.row === 'R7' ? 'Adverse reaction' : ['R12', 'R13'].includes(ra.row) ? 'Chargeback or dispute' : ['R3', 'R4', 'R5'].includes(ra.row) ? 'Replacement / reship' : 'Refund approval') : null
@@ -1771,16 +1784,16 @@
     const go = h('button', { class: 'btn sm', onclick: async () => {
       go.disabled = true; msg.textContent = 'Creating…'
       try {
-        const r = DEMO ? { task: { id: 'demo', url: 'https://app.clickup.com' } } : await api('/cs/board/escalate', { method: 'POST', body: { id: t.id, reason: reason.value, question: question.value, customerPosition: position.value } })
-        const to = r.to || escalationTarget(reason.value, t.category)
-        t.clickup = { id: r.task.id, url: r.task.url, status: 'new ticket', comments: [], assignees: [to] }; t.status = 'With ' + to; t.statusSet = true
+        const r = DEMO ? { escalation: { reason: reason.value, question: question.value, by: 'demo', at: Date.now(), status: 'open' } } : await api('/cs/board/escalate', { method: 'POST', body: { id: t.id, reason: reason.value, question: question.value, customerPosition: position.value } })
+        const e = r.escalation || {}
+        t.esc = { reason: e.reason, question: e.question, by: e.by, at: e.at || Date.now(), status: 'open', answer: '' }; t.status = 'With Khethiwe'; t.statusSet = true
         state.escalating = null; render()
       } catch (e) { msg.textContent = e.message; go.disabled = false }
     } })
     function syncTarget() {
       const to = escalationTarget(reason.value, t.category)
-      head.textContent = `Escalate to ${to} (ClickUp Founder Escalations)`
-      go.textContent = `Create ClickUp task for ${to}`
+      head.textContent = `Escalate to ${to} (her dashboard)`
+      go.textContent = `Send to ${to}`
     }
     syncTarget()
     box.append(h('div', { class: 'esc' }, head, reason, question, position,

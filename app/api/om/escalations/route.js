@@ -10,13 +10,13 @@ export async function GET(request) {
   try { return ok(await listEscalations({ fresh: new URL(request.url).searchParams.get('fresh') === '1' })) } catch (e) { return fail(e) }
 }
 
-// { id, action: 'forward' | 'done' }
+// { id, action: 'answer' | 'forward' | 'done', text? }
 export async function POST(request) {
   const a = await admin(request); if (a.error) return a.error
   let b = null
   try { b = await request.json() } catch {}
   try {
-    const r = await actOnEscalation(b?.id, b?.action, a.s.name)
+    const r = await actOnEscalation(b?.id, b?.action, b?.text, a.s.name)
     if (r.error) return Response.json({ error: r.error }, { status: r.status || 400 })
     return ok(r)
   } catch (e) { return fail(e) }
