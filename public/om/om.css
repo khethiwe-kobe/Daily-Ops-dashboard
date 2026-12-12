@@ -118,3 +118,12 @@ tr.untagged td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
 .lesson .l-body .pre{white-space:pre-wrap}
 .lesson .l-body ul{margin:0;padding-left:18px;display:grid;gap:4px}
 .ledit textarea.box{min-height:70px}
+
+/* Escalations */
+.esc.late{border-color:var(--bad)}
+.esc h3{color:var(--ink);font-size:15px;margin:0;overflow-wrap:anywhere}
+.esc .m{color:var(--muted);font-size:12px;margin-top:4px}
+.esc .pre{white-space:pre-wrap;font-size:13.5px}
+.esc .said{max-height:160px}
+.esc .l-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+@media (min-width:900px){.decision.hero{grid-template-columns:1.4fr 1fr 1fr 1fr 1fr}}

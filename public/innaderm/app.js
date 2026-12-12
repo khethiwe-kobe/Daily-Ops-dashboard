@@ -1311,7 +1311,7 @@
     wrap.append(team)
 
     // Risk
-    const risk = h('section', { class: 'section' }, h('div', { class: 'sec-head' }, h('h2', { text: 'Dispute risk' }), h('span', { class: 'why', text: 'Tickets mentioning a chargeback, the bank, the BBB, a lawyer or a skin/stomach reaction. These go to Calvin the same day.' })))
+    const risk = h('section', { class: 'section' }, h('div', { class: 'sec-head' }, h('h2', { text: 'Dispute risk' }), h('span', { class: 'why', text: 'Tickets mentioning a chargeback, the bank, the BBB, a lawyer or a skin/stomach reaction. Escalate these to Khethiwe the same day.' })))
     risk.append(h('div', { class: 'card' }, c.risk.length ? h('div', { class: 'list' }, c.risk.map((r) => h('div', { class: 'it' },
       h('span', null, h('a', { href: r.link, target: '_blank', rel: 'noopener', text: r.subject }), ' ', h('span', { class: 'm' }, r.category, r.customer ? ' · ' : null, customerEl(r), ` · ${fmtDate(r.at)}`), ' ', r.flags.map((f) => tag(FLAG_LABEL[f] || f, 'bad'))),
       r.waiting ? tag('Waiting', 'bad') : tag('Replied', 'good'))))
@@ -1404,12 +1404,12 @@
 
   // ---------- Support board (work the Innaderm inbox, like the Serentia board) ----------
   const LS_SIGNER = 'innaderm.signer'
-  // Khethiwe, 6 Nov 2026: every pause/cancel escalation goes to her in ClickUp;
-  // she assigns Calvin herself when needed. Mirrors isCancellation() in lib/innaderm/csboard.js.
+  // Khethiwe, 12 Dec 2026: every escalation goes to her in ClickUp; only she
+  // assigns Calvin. 'With Calvin' stays for older tickets.
   const ESCALATED = ['With Calvin', 'With Khethiwe']
   const CANCEL_REASON = 'Pause or cancel subscription (Loop)'
-  const escalationTarget = (reason, category) => (reason === CANCEL_REASON || (category === 'Cancel order' && !['Adverse reaction', 'Chargeback or dispute'].includes(reason)) ? 'Khethiwe' : 'Calvin')
-  const escalatedTo = (t) => (t.clickup?.assignees?.length ? t.clickup.assignees.join(', ') : t.status === 'With Khethiwe' ? 'Khethiwe' : 'Calvin')
+  const escalationTarget = () => 'Khethiwe'
+  const escalatedTo = (t) => (t.clickup?.assignees?.length ? t.clickup.assignees.join(', ') : t.status === 'With Calvin' ? 'Calvin' : 'Khethiwe')
   const QUEUES = [
     ['reply', 'Needs reply', (t) => t.needsReply && !ESCALATED.includes(t.status)],
     ['back', 'They replied', (t) => t.needsReply && (t.reopened || (t.msgsOut > 0 && t.statusSet))],
@@ -1647,7 +1647,7 @@
         t.orders?.[0] ? tag(t.orders[0].name) : null,
         lastDraft && lastDraft.status === 'created' && lastDraft.stale ? h('span', { class: 'tag bad', title: lastDraft.stale, text: 'Draft out of date' }) :
         lastDraft && lastDraft.action === 'send' && ['pending', 'claimed'].includes(lastDraft.status) ? tag('Sending…', 'warn') : lastDraft && lastDraft.action === 'send' && lastDraft.status === 'sent' && new Date(lastDraft.at) >= new Date(t.lastIn) ? tag(lastDraft.source === 'auto' ? 'Auto-sent' : 'Reply sent', 'good') : lastDraft && ['pending', 'claimed'].includes(lastDraft.status) ? tag('Draft → Gmail…', 'warn') : lastDraft && lastDraft.status === 'created' && new Date(lastDraft.at) >= new Date(t.lastIn) ? tag(lastDraft.source === 'auto' ? 'Auto-draft in Gmail' : 'Draft in Gmail', 'good') : null,
-        t.clickup ? tag(t.clickup.calvinReplied ? 'Answered' : 'With ' + escalatedTo(t), t.clickup.calvinReplied ? 'good' : 'bad') : null),
+        t.clickup ? tag(t.clickup.calvinReplied ? 'Answered' : 'With ' + escalatedTo(t), t.clickup.calvinReplied ? 'good' : 'bad') : t.esc && t.esc.status !== 'done' ? tag(t.esc.answer ? 'Answered' : 'With Khethiwe', t.esc.answer ? 'good' : 'bad') : null),
       h('span', { class: 'st tag ' + (STATUS_CLS[t.status] || ''), text: t.status })))
     if (open) row.append(ticketDetail(t, b))
     return row
@@ -1750,6 +1750,19 @@
 
   function calvinBox(t, b, ra) {
     const box = h('div', { class: 'calvin' })
+    // 12 Dec 2026: escalations go to Khethiwe's dashboard; her answer shows here.
+    if (t.esc && (t.esc.status !== 'done' || t.esc.answer)) {
+      const e = t.esc
+      box.append(h('div', { class: 'lbl', text: `Escalated to Khethiwe by ${e.by || 'the team'} · ${agoTxt(new Date(e.at).toISOString())}${e.status === 'done' ? ' · closed' : ''}` }))
+      if (e.question) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `${e.reason ? e.reason + ': ' : ''}${e.question}` }))
+      if (e.answer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Khethiwe ' }), h('span', { class: 'muted', text: e.answeredAt ? agoTxt(new Date(e.answeredAt).toISOString()) : '' }), h('p', { text: e.answer })))
+      else box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: 'No answer from Khethiwe yet.' }))
+      if (e.calvin) {
+        box.append(h('div', { class: 'muted', style: 'font-size:11.5px;margin-top:6px', text: `Khethiwe asked Calvin${e.calvin.status ? ' · ' + e.calvin.status : ''}` }))
+        for (const cm of e.calvin.comments || []) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin ' }), h('span', { class: 'muted', text: agoTxt(cm.at) }), h('p', { text: cm.text })))
+      }
+      if (e.status !== 'done') return box
+    }
     if (t.clickup) {
       box.append(h('div', { class: 'lbl' }, `With ${escalatedTo(t)} in ClickUp `, h('a', { href: t.clickup.url, target: '_blank', rel: 'noopener', text: 'Open task' }), t.clickup.status ? ` · ${t.clickup.status}` : ''))
       if (t.clickup.error) box.append(h('p', { class: 'muted', text: 'Could not read the task: ' + t.clickup.error }))
@@ -1758,8 +1771,8 @@
       return box
     }
     if (!state.escalating || state.escalating !== t.id) {
-      box.append(h('button', { class: 'btn ghost sm', text: 'Escalate', title: b.clickupReady ? 'Creates a task in ClickUp Founder Escalations' : 'Needs INNADERM_CLICKUP_TOKEN in Vercel', disabled: !b.clickupReady && !DEMO, onclick: () => { state.escalating = t.id; render() } }),
-        b.clickupReady || DEMO ? h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Pauses and cancellations go to Khethiwe. Refunds over the limit, reactions, disputes and anything else go to Calvin.' }) : h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Add INNADERM_CLICKUP_TOKEN in Vercel to turn this on.' }))
+      box.append(h('button', { class: 'btn ghost sm', text: 'Escalate to Khethiwe', title: "Sends it to Khethiwe's dashboard. Her answer shows here.", onclick: () => { state.escalating = t.id; render() } }),
+        h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:8px', text: 'Every escalation goes to Khethiwe. Her answer shows here; she brings in Calvin when needed.' }))
       return box
     }
     const preReason = ['R1', 'R9'].includes(ra?.row) && !ra?.escalate ? CANCEL_REASON : ra?.escalate ? (ra.row === 'R7' ? 'Adverse reaction' : ['R12', 'R13'].includes(ra.row) ? 'Chargeback or dispute' : ['R3', 'R4', 'R5'].includes(ra.row) ? 'Replacement / reship' : 'Refund approval') : null
@@ -1771,16 +1784,16 @@
     const go = h('button', { class: 'btn sm', onclick: async () => {
       go.disabled = true; msg.textContent = 'Creating…'
       try {
-        const r = DEMO ? { task: { id: 'demo', url: 'https://app.clickup.com' } } : await api('/cs/board/escalate', { method: 'POST', body: { id: t.id, reason: reason.value, question: question.value, customerPosition: position.value } })
-        const to = r.to || escalationTarget(reason.value, t.category)
-        t.clickup = { id: r.task.id, url: r.task.url, status: 'new ticket', comments: [], assignees: [to] }; t.status = 'With ' + to; t.statusSet = true
+        const r = DEMO ? { escalation: { reason: reason.value, question: question.value, by: 'demo', at: Date.now(), status: 'open' } } : await api('/cs/board/escalate', { method: 'POST', body: { id: t.id, reason: reason.value, question: question.value, customerPosition: position.value } })
+        const e = r.escalation || {}
+        t.esc = { reason: e.reason, question: e.question, by: e.by, at: e.at || Date.now(), status: 'open', answer: '' }; t.status = 'With Khethiwe'; t.statusSet = true
         state.escalating = null; render()
       } catch (e) { msg.textContent = e.message; go.disabled = false }
     } })
     function syncTarget() {
       const to = escalationTarget(reason.value, t.category)
-      head.textContent = `Escalate to ${to} (ClickUp Founder Escalations)`
-      go.textContent = `Create ClickUp task for ${to}`
+      head.textContent = `Escalate to ${to} (her dashboard)`
+      go.textContent = `Send to ${to}`
     }
     syncTarget()
     box.append(h('div', { class: 'esc' }, head, reason, question, position,
@@ -2058,9 +2071,9 @@
     box.append(h('p', { class: 'rdecide' }, h('b', { text: 'Policy: ' }), ra.def.policy))
     box.append(h('p', { class: 'rdecide' }, h('b', { text: 'Next step: ' }), ra.decision))
     if (ra.escalate) {
-      box.append(h('div', { class: 'rcalvin' }, h('b', { text: 'Needs Calvin: ' }), ra.escalate,
-        !t.clickup ? h('button', { class: 'btn sm ghost', style: 'margin-left:8px', text: 'Send to Calvin', onclick: () => { state.escalating = t.id; render() } }) : null))
-    } else box.append(h('div', { class: 'rok', text: 'The team can handle this without Calvin.' }))
+      box.append(h('div', { class: 'rcalvin' }, h('b', { text: 'Escalate to Khethiwe: ' }), ra.escalate,
+        !t.clickup ? h('button', { class: 'btn sm ghost', style: 'margin-left:8px', text: 'Escalate to Khethiwe', onclick: () => { state.escalating = t.id; render() } }) : null))
+    } else box.append(h('div', { class: 'rok', text: 'The team can handle this without escalating.' }))
     return box
   }
 
@@ -2076,7 +2089,7 @@
     const needle = (state.matrixSearch || '').toLowerCase()
     const rows = R.ROWS.filter((r) => !needle || [r.id, r.title, r.policy, r.team, r.calvin].join(' ').toLowerCase().includes(needle))
     const tbl = h('table', { class: 'tbl mtbl' },
-      h('thead', null, h('tr', null, ['#', 'Situation', 'Policy says', 'Team decision (no Calvin)', 'Escalate to Calvin when'].map((x) => h('th', { text: x })))),
+      h('thead', null, h('tr', null, ['#', 'Situation', 'Policy says', 'Team decision (no escalation)', 'Escalate to Khethiwe when'].map((x) => h('th', { text: x })))),
       h('tbody', null, rows.map((r) => h('tr', { id: 'm-' + r.id, class: state.matrixRow === r.id ? 'hl' : '' },
         h('td', null, h('b', { text: r.id })), h('td', null, h('b', { text: r.title })), h('td', { text: r.policy }), h('td', { text: r.team }), h('td', { text: r.calvin })))))
     wrap.append(h('div', { class: 'card', style: 'margin-top:16px' },
@@ -2085,7 +2098,7 @@
       h('p', { class: 'muted', style: 'margin:2px 0 10px' }, 'Before any row, check: is it their first order, the carrier delivery date, any earlier guarantee refund (same person, household, address or card), any chargeback. Open a ticket on the Support board to see these filled in from Shopify.'),
       h('div', { style: 'overflow:auto' }, tbl)))
     wrap.append(h('div', { class: 'grid2', style: 'margin-top:16px' },
-      h('div', { class: 'card' }, h('h2', { text: 'Always send to Calvin' }), h('ul', null, R.ALWAYS_CALVIN.map((x) => h('li', { text: x })))),
+      h('div', { class: 'card' }, h('h2', { text: 'Always escalate to Khethiwe' }), h('ul', null, R.ALWAYS_CALVIN.map((x) => h('li', { text: x })))),
       h('div', { class: 'card' }, h('h2', { text: R.STATUS.approved ? 'Decided' : 'Waiting on Calvin' }), h('ol', null, R.DECISIONS.map((x) => h('li', { text: x }))),
         (R.DECIDED || []).length ? h('h3', { style: 'margin-top:12px', text: 'Also decided by Calvin, 26 Oct' }) : null,
         (R.DECIDED || []).length ? h('ul', { class: 'notes' }, R.DECIDED.map((x) => h('li', { text: x }))) : null)))
@@ -2117,8 +2130,8 @@
     const tplDemo = [
       { key: 'wismo', title: 'Where is my order', categories: ['Where is my order'], approved: true, checklist: 'Check the order line matches Shopify.', body: "Hi {first_name},\n\nThank you for reaching out, and sorry for the wait.\n\n{order_status}\n\nIf anything looks off, just reply here and I'll chase it for you.\n\n{agent}\nInnaderm" },
       { key: 'sub_change', title: 'Subscription: wants to cancel or pause', categories: ['Subscription'], approved: true, checklist: 'If they confirm: escalate to Khethiwe (Loop).', body: "Hi {first_name},\n\nThanks for letting me know. Before I make any changes, may I ask what prompted this? If it's timing or having too many on hand, I can pause your subscription or move your next delivery back instead, so nothing ships until you're ready.\n\n{agent}\nInnaderm" },
-      { key: 'reaction', title: 'Adverse reaction', categories: ['Adverse reaction'], approved: false, checklist: 'Send to Calvin the same day.', body: "Hi {first_name},\n\nI'm really sorry to hear this. Please stop taking the capsules for now, and if the reaction is severe or doesn't settle, please speak to a doctor or pharmacist.\n\n{agent}\nInnaderm" },
-      { key: 'refund', title: 'Refund request (first reply)', categories: ['Refund / return'], approved: false, checklist: 'Any refund needs Calvin.', body: 'Hi {first_name},\n\nThank you for getting in touch...\n\n{agent}\nInnaderm' },
+      { key: 'reaction', title: 'Adverse reaction', categories: ['Adverse reaction'], approved: false, checklist: 'Escalate to Khethiwe the same day.', body: "Hi {first_name},\n\nI'm really sorry to hear this. Please stop taking the capsules for now, and if the reaction is severe or doesn't settle, please speak to a doctor or pharmacist.\n\n{agent}\nInnaderm" },
+      { key: 'refund', title: 'Refund request (first reply)', categories: ['Refund / return'], approved: false, checklist: 'Any refund needs Khethiwe.', body: 'Hi {first_name},\n\nThank you for getting in touch...\n\n{agent}\nInnaderm' },
       { key: 'product_q', title: 'Product question', categories: ['Product question'], approved: false, checklist: 'Only answer from innaderm.com.', body: "Hi {first_name},\n\nThanks for your question!\n\n[ANSWER FROM THE PRODUCT PAGE OR CALVIN]\n\nIf you'd like to give it a try, here's 15% off your order: {discount_code}.\n\n{agent}\nInnaderm" },
       { key: 'general', title: 'General reply', categories: ['Other'], approved: false, body: 'Hi {first_name},\n\n[YOUR REPLY]\n\n{agent}\nInnaderm' },
     ]

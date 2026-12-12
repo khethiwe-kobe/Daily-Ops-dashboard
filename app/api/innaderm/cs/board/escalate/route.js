@@ -5,7 +5,7 @@ import { escalate } from '../../../../../../lib/innaderm/csboard'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-// Send a ticket to Calvin as a task in ClickUp Founder Escalations.
+// Send a ticket to Khethiwe as a task in ClickUp Founder Escalations.
 export async function POST(request) {
   const s = await session(request).catch(() => null)
   if (!s) return unauthorized()

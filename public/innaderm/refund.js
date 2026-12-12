@@ -16,7 +16,7 @@
     approved: true,
     approvedOn: '6 Nov 2026',
     policyUpdated: '17 Sep 2026',
-    note: 'Approved by Calvin on 6 Nov 2026. Apply the published policy without asking him each time; only the "Always send to Calvin" cases and anything over the $80 limit go to him.',
+    note: 'Approved by Calvin on 6 Nov 2026. Apply the published policy without asking each time. The "Always escalate to Khethiwe" cases and anything over the $80 limit go to Khethiwe; she brings in Calvin when needed.',
   }
 
   const POLICY = [

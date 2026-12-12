@@ -7,7 +7,7 @@
   const LS_TOKEN = 'innaderm.token'
   const LS_THEME = 'innaderm.theme'
   const LS_VIEW = 'om.view'
-  const TABS = [['today', 'Today'], ['subs', 'Subscriptions'], ['fulfil', 'Fulfilment'], ['risk', 'Chargebacks & CS'], ['money', 'Refunds'], ['offers', 'Offers'], ['deadlines', 'Deadlines'], ['learning', 'Learning'], ['numbers', 'Numbers']]
+  const TABS = [['today', 'Today'], ['esc', 'Escalations'], ['subs', 'Subscriptions'], ['fulfil', 'Fulfilment'], ['risk', 'Chargebacks & CS'], ['money', 'Refunds'], ['offers', 'Offers'], ['deadlines', 'Deadlines'], ['learning', 'Learning'], ['numbers', 'Numbers']]
   const AREAS = ['Fulfilment', 'CS and chargebacks', 'Subscriptions', 'Money', 'Reputation', 'Offers and sites', 'Systems', 'Research', 'Calvin', 'Unowned SOP']
   const SUB_REASONS = ['Didn\'t know it was a subscription', 'Have enough product', 'Too expensive', 'No results yet', 'Side effect or reaction', 'Wrong email or duplicate', 'Travelling or away', 'Payment problem', 'Other']
   const REF_REASONS = ['Not received / lost', 'Damaged', 'Wrong item', 'No results', 'Skin reaction', 'Subscription charge', 'Goodwill', 'Other']
@@ -155,6 +155,7 @@
     loadPart('items', '/api/om/items')
     loadPart('desk', '/api/om/desk').then(syncShopify)
     loadPart('settings', '/api/om/settings')
+    loadPart('esc', '/api/om/escalations')
     loadSubs(false)
     loadAccess()
     loadBrand(state.brand, true)
@@ -222,7 +223,7 @@
     return {
       subsOpen: rows.filter((r) => !r.done).length, subsLate: rows.filter((r) => r.breach).length,
       late: openTasks().filter((t) => t.due && dayDiff(t.due) < 0).length, stalled: openTasks().filter(stalled).length,
-      noTracking: f?.unshipped?.length ?? null, risky: state.brand === 'INN' && Array.isArray(state.desk?.risk) ? state.desk.risk.filter((x) => x.waiting).length : null,
+      noTracking: f?.unshipped?.length ?? null, esc: state.esc ? state.esc.open : null, escLate: state.esc?.late || 0, risky: state.brand === 'INN' && Array.isArray(state.desk?.risk) ? state.desk.risk.filter((x) => x.waiting).length : null,
     }
   }
 
@@ -236,7 +237,7 @@
     app.append(topBar())
     const wrap = h('main', { class: 'wrap' })
     if (state.denied) wrap.append(h('div', { class: 'banner', text: 'This page is for the Operations Manager. Your key opens the Innaderm dashboard instead.' }), h('p', null, h('a', { href: '/innaderm', text: 'Go to Innaderm Ops' })))
-    else wrap.append(({ today: todayView, subs: subsView, fulfil: fulfilView, risk: riskView, money: moneyView, offers: offersView, deadlines: deadlinesView, learning: learningView, numbers: numbersView })[state.view]())
+    else wrap.append(({ today: todayView, subs: subsView, fulfil: fulfilView, risk: riskView, money: moneyView, offers: offersView, deadlines: deadlinesView, esc: escView, learning: learningView, numbers: numbersView })[state.view]())
     app.append(wrap)
     if (state.order) app.append(orderPop())
     scrollTo(0, y)
@@ -263,7 +264,7 @@
 
   function topBar() {
     const c = counts()
-    const badge = { subs: c.subsLate, fulfil: c.noTracking, risk: c.risky, deadlines: c.late }
+    const badge = { esc: c.esc, subs: c.subsLate, fulfil: c.noTracking, risk: c.risky, deadlines: c.late }
     const busy = Object.values(state.loading).some(Boolean)
     const tabs = h('div', { class: 'seg tabs', role: 'tablist' }, TABS.map(([v, l]) => h('button', { role: 'tab', 'aria-pressed': String(state.view === v), onclick: () => setView(v) }, l, badge[v] ? h('span', { class: 'n', text: String(badge[v]) }) : null)))
     return h('header', { class: 'top' }, h('div', { class: 'top-in' },
@@ -307,6 +308,7 @@
         h('div', { class: 'nowsub', text: dow === 0 ? 'No work on Sundays.' : cur ? `${span(cur)}${cur[4] ? ' · ' + cur[4] : ''}` : nxt ? `Next: ${nxt[2]} at ${nxt[0]}` : 'Theme today: ' + theme[2] })),
       mini('Kashif requests open', c.subsOpen, c.subsLate ? `${c.subsLate} past 24 hours` : 'none past 24 hours', c.subsLate > 0),
       mini('Paid 24h+, not shipped', c.noTracking, `${BN[state.brand]}, live from Shopify`, c.noTracking > 0),
+      mini('Escalations open', c.esc, c.esc == null ? 'Loading' : c.escLate ? `${c.escLate} waiting over 24 hours` : 'none waiting over 24 hours', c.escLate > 0),
       mini('Deadlines late', c.late, c.stalled ? `${c.stalled} stalled` : 'none stalled', c.late > 0))
     const list = dayBlocks(show)
     const tagFor = (k) => (k === 'focus' ? h('span', { class: 'tag warn', text: 'Non-negotiable' }) : k === 'sweep' ? h('span', { class: 'tag', text: 'Sweep' }) : k === 'call' ? h('span', { class: 'tag', text: 'Call' }) : k === 'evening' ? h('span', { class: 'tag good', text: 'Commitment' }) : h('span'))
@@ -348,6 +350,75 @@
       section('Add a deadline', null, null, h('form', { class: 'card form-grid', onsubmit: add },
         h('div', { class: 'field', style: 'grid-column:span 2' }, h('label', { text: 'What' }), title), h('div', { class: 'field' }, h('label', { text: 'Area' }), area),
         h('div', { class: 'field' }, h('label', { text: 'Due' }), due), h('label', { class: 'field', style: 'display:flex;gap:8px;align-items:center' }, nb, 'NB priority'), h('button', { class: 'btn', text: 'Add' }))))
+  }
+
+  // ---------- Escalations ----------
+  // Every escalation from the team comes to Khethiwe here (12 Dec 2026), with no
+  // ClickUp ping. She answers here and Kashif sees it on his ticket. Only
+  // "Forward to Calvin" makes a ClickUp task, because Calvin works in ClickUp.
+  // Older ClickUp tasks stay listed until they're closed.
+  async function escAct(r, action) {
+    const dash = r.source === 'dashboard'
+    if (action === 'forward' && !confirm(`Forward to Calvin?\n\n"${r.name}"\n\n${dash ? 'This creates a ClickUp task assigned to Calvin' : 'This adds Calvin to the ClickUp task'}, and ClickUp notifies him.`)) return
+    if (action === 'done' && !confirm(`Mark done?\n\n"${r.name}"\n\n${dash ? (r.withCalvin ? "This also closes Calvin's ClickUp task." : 'It leaves your list. Kashif still sees your answer on the ticket.') : 'This closes the ClickUp task.'}`)) return
+    const dk = 'escans_' + r.id
+    const text = action === 'answer' ? (state.drafts[dk] ?? r.answer ?? '') : undefined
+    state.loading['esc_' + r.id] = true; render()
+    try {
+      await api('/api/om/escalations', { method: 'POST', body: { id: r.id, action, text } })
+      if (action === 'done') state.esc.rows = state.esc.rows.filter((x) => x.id !== r.id)
+      if (action === 'answer') { r.answer = text; r.answeredAt = Date.now(); r.status = 'Answered'; r.late = false; delete state.drafts[dk] }
+      if (action === 'forward') r.withCalvin = true
+      state.errors['esc_' + r.id] = null
+      loadPart('esc', '/api/om/escalations?fresh=1')
+    } catch (e) { state.errors['esc_' + r.id] = e.message }
+    state.loading['esc_' + r.id] = false; render()
+  }
+  function escRow(r) {
+    const busy = !!state.loading['esc_' + r.id], dash = r.source === 'dashboard'
+    const who = (r.assignees || []).map((a) => a.name).filter(Boolean).join(', ')
+    const dk = 'escans_' + r.id, draft = state.drafts[dk]
+    const meta = dash
+      ? [r.by ? `From ${r.by}` : null, r.subject ? `"${r.subject}"` : null].filter(Boolean).join(' · ')
+      : [r.customer || null, r.status ? (r.source === 'clickup' ? `ClickUp: ${r.status}` : r.status) : null, r.source === 'clickup' ? (who ? `Assigned: ${who}` : 'Unassigned') : null].filter(Boolean).join(' · ')
+    return h('div', { class: 'card esc' + (r.late ? ' late' : '') },
+      h('div', { class: 'l-head' },
+        h('div', null, h('h3', { text: r.name }),
+          h('div', { class: 'm' }, h('span', { class: 'tag' + (r.late ? ' bad' : ''), text: `${ageTxt(r.ageH)} old` }), ' ', meta,
+            r.cancellation || r.tags?.includes('cancellation') ? h('span', { class: 'tag', style: 'margin-left:6px', text: 'Pause or cancel' }) : null,
+            r.source === 'clickup' ? h('span', { class: 'tag', style: 'margin-left:6px', text: 'Older ClickUp task' }) : null)),
+        h('div', null, dash ? h('span', { class: 'tag ' + (r.answer ? 'good' : 'bad'), text: r.answer ? 'Answered' : 'Waiting for you' }) : null,
+          r.withCalvin ? h('span', { class: 'tag warn', style: 'margin-left:6px', text: `With Calvin${r.calvinStatus ? ': ' + r.calvinStatus : ''}` }) : null)),
+      r.question ? h('p', { class: 'pre', style: 'margin:8px 0 0', text: (dash && r.reason ? r.reason + ': ' : '') + r.question }) : null,
+      r.position ? h('p', { class: 'muted', style: 'margin:4px 0 0', text: 'Customer wants: ' + r.position }) : null,
+      r.calvinComment ? h('div', { class: 'said k', style: 'margin-top:8px' }, h('b', { text: `Calvin, ${fmtWhen(r.calvinComment.at)}: ` }), r.calvinComment.text) : null,
+      !r.calvinComment && r.latest ? h('div', { class: 'said', style: 'margin-top:8px' }, h('b', { text: `${r.latest.by}, ${fmtWhen(r.latest.at)}: ` }), r.latest.text) : null,
+      dash ? h('div', { style: 'margin-top:10px' },
+        h('label', { class: 'hint', for: dk, text: 'Your answer (Kashif sees it on the ticket)' }),
+        h('textarea', { class: 'box', id: dk, rows: 3, value: draft ?? r.answer ?? '', placeholder: 'e.g. Approved: refund the 1-pack, product price only. Tell her it shows in 3 to 7 days.', oninput: (e) => { state.drafts[dk] = e.target.value } })) : null,
+      h('div', { class: 'row-actions' },
+        dash ? h('button', { class: 'btn sm', disabled: busy, text: r.answer ? 'Update answer' : 'Send answer', onclick: () => escAct(r, 'answer') }) : null,
+        ext(r.url, dash ? "Calvin's ClickUp task" : 'Open in ClickUp'), ext(r.gmail, 'Open the ticket'),
+        r.source !== 'board' && !r.withCalvin ? h('button', { class: 'btn ghost sm', disabled: busy, text: 'Forward to Calvin', onclick: () => escAct(r, 'forward') }) : null,
+        r.source !== 'board' ? h('button', { class: 'btn ghost sm', disabled: busy, text: busy ? 'Saving…' : 'Done', onclick: () => escAct(r, 'done') }) : h('span', { class: 'hint', text: 'Marked "With Khethiwe" on the CS board without an escalation: change its status there.' }),
+        draft != null && draft !== (r.answer || '') ? h('span', { class: 'hint', text: 'Not sent yet' }) : null,
+        state.errors['esc_' + r.id] ? h('span', { class: 'tag bad', text: state.errors['esc_' + r.id] }) : null))
+  }
+  function escView() {
+    const e = state.esc
+    const rows = e?.rows || []
+    return h('div', null,
+      section('Escalations', 'Every escalation from the team comes here, not to ClickUp. Your answer shows on Kashif\'s ticket. Older than 24 hours without an answer is flagged. Only you bring in Calvin.',
+        h('span', null, e?.clickupConnected ? ext(e.listUrl, 'Founder Escalations in ClickUp') : null, ' ', h('button', { class: 'btn ghost sm', text: state.loading.esc ? 'Checking…' : 'Check now', disabled: !!state.loading.esc, onclick: () => loadPart('esc', '/api/om/escalations?fresh=1') })),
+        errBox('esc', 'Could not load escalations'),
+        !e ? h('div', { class: 'card empty', text: 'Loading…' })
+          : h('div', null,
+            h('div', { class: 'queues' }, h('span', { class: 'q on' }, 'Open', h('b', { text: String(e.open) })), h('span', { class: 'q' }, 'Waiting over 24h', h('b', { text: String(e.late) }))),
+            (e.errors || []).map((x) => h('div', { class: 'note', text: x })),
+            !e.clickupConnected ? h('div', { class: 'note', text: 'ClickUp is not connected (INNADERM_CLICKUP_TOKEN missing): older ClickUp tasks and Forward to Calvin are off.' }) : null,
+            rows.length ? h('div', { class: 'lessons' }, rows.map(escRow)) : h('div', { class: 'card empty', text: 'No open escalations.' }),
+            e.checkedAt ? h('div', { class: 'hint', style: 'margin-top:8px', text: `Checked ${fmtWhen(e.checkedAt)}${e.stale ? ' (old copy)' : ''}` }) : null))
+    )
   }
 
   // ---------- Learning ----------
