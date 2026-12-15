@@ -1758,6 +1758,11 @@
       const ago = (ms) => (ms ? agoTxt(new Date(ms).toISOString()) : '')
       box.append(h('div', { class: 'lbl', text: `Escalated to ${toCalvin && !e.answer ? 'Calvin' : 'Khethiwe'} by ${e.by || 'the team'} · ${ago(e.at)}${toCalvin && e.answer ? ' · Khethiwe passed it to Calvin' : ''}${e.status === 'done' ? ' · closed' : ''}` }))
       if (e.question) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `${e.reason ? e.reason + ': ' : ''}${e.question}` }))
+      if (toCalvin) {
+        const link = `${location.origin}/calvin#esc_${t.id}`
+        box.append(h('div', { class: 'muted', style: 'font-size:11.5px;margin:4px 0' }, 'Link for Calvin: ', h('a', { href: link, target: '_blank', rel: 'noopener', text: link }), ' ',
+          h('button', { class: 'tbtn', text: 'Copy', onclick: (ev) => { try { navigator.clipboard.writeText(link); ev.target.textContent = 'Copied' } catch { ev.target.textContent = 'Copy failed' } } })))
+      }
       if (e.answer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Khethiwe ' }), h('span', { class: 'muted', text: ago(e.answeredAt) }), h('p', { text: e.answer })))
       if (e.calvinAnswer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin ' }), h('span', { class: 'muted', text: ago(e.calvinAnsweredAt) }), h('p', { text: e.calvinAnswer })))
       for (const cm of e.calvin?.comments || []) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin (ClickUp) ' }), h('span', { class: 'muted', text: agoTxt(cm.at) }), h('p', { text: cm.text })))

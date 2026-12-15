@@ -21,3 +21,5 @@ textarea.box { width: 100%; border: 1px solid var(--line); background: var(--pag
 .actions a.btn { text-decoration: none; }
 .empty { color: var(--muted); font-size: 13px; padding: 14px 0; }
 @media (max-width: 560px) { .case .kv { grid-template-columns: 1fr; } .case .kv dt { margin-top: 6px; } }
+.case.focus { box-shadow: 0 0 0 2px var(--ink); scroll-margin-top: 80px; }
+.case { scroll-margin-top: 80px; }

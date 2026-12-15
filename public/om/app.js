@@ -399,7 +399,7 @@
         h('textarea', { class: 'box', id: dk, rows: 3, value: draft ?? r.answer ?? '', placeholder: 'e.g. Approved: refund the 1-pack, product price only. Tell her it shows in 3 to 7 days.', oninput: (e) => { state.drafts[dk] = e.target.value } })) : null,
       h('div', { class: 'row-actions' },
         dash ? h('button', { class: 'btn sm', disabled: busy, text: r.answer ? 'Update answer' : 'Send answer', onclick: () => escAct(r, 'answer') }) : null,
-        ext(r.url, dash ? "Calvin's ClickUp task" : 'Open in ClickUp'), ext(r.gmail, 'Open the ticket'), r.to === 'calvin' ? h('a', { class: 'btn ghost sm', href: '/calvin', target: '_blank', rel: 'noopener', text: "Calvin's page" }) : null,
+        ext(r.url, dash ? "Calvin's ClickUp task" : 'Open in ClickUp'), ext(r.gmail, 'Open the ticket'), r.to === 'calvin' ? h('a', { class: 'btn ghost sm', href: '/calvin#' + r.id, target: '_blank', rel: 'noopener', text: "Calvin's link" }) : null,
         r.source !== 'board' && !r.withCalvin ? h('button', { class: 'btn ghost sm', disabled: busy, text: 'Forward to Calvin', onclick: () => escAct(r, 'forward') }) : null,
         r.source !== 'board' ? h('button', { class: 'btn ghost sm', disabled: busy, text: busy ? 'Saving…' : 'Done', onclick: () => escAct(r, 'done') }) : h('span', { class: 'hint', text: 'Marked "With Khethiwe" on the CS board without an escalation: change its status there.' }),
         draft != null && draft !== (r.answer || '') ? h('span', { class: 'hint', text: 'Not sent yet' }) : null,

@@ -5,7 +5,10 @@
   const LS_TOKEN = 'innaderm.token'
   const safeGet = (k) => { try { return localStorage.getItem(k) } catch { return null } }
   const safeSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} }
-  const state = { token: safeGet(LS_TOKEN), me: null, data: null, error: null, loading: false, showDone: false, drafts: {}, busy: {}, errs: {} }
+  // A link to one case: /calvin#esc_<ticket id>. It survives the sign-in and
+  // scrolls to that case (opening "done" ones too).
+  const focusId = () => (/^#esc_[A-Za-z0-9]{6,40}$/.test(location.hash) ? location.hash.slice(1) : null)
+  const state = { token: safeGet(LS_TOKEN), me: null, data: null, error: null, loading: false, showDone: false, drafts: {}, busy: {}, errs: {}, focused: false }
 
   function h(tag, props, ...kids) {
     const el = document.createElement(tag)
@@ -40,8 +43,13 @@
   async function load() {
     state.loading = true; render()
     try { state.data = await api('/api/calvin/cases' + (state.showDone ? '?done=1' : '')); state.error = null } catch (e) { state.error = e.message }
-    state.loading = false; render()
+    state.loading = false
+    const f = focusId()
+    if (f && state.data && !state.showDone && !state.data.cases.some((c) => c.id === f)) { state.showDone = true; return load() }
+    render()
+    if (f && !state.focused) { const el = document.getElementById('case_' + f); if (el) { state.focused = true; el.scrollIntoView({ block: 'start' }) } }
   }
+  addEventListener('hashchange', () => { state.focused = false; const el = focusId() && document.getElementById('case_' + focusId()); if (el) { el.scrollIntoView({ block: 'start' }); render() } })
   async function act(c, action) {
     if (action === 'done' && !confirm('Mark this case done? It leaves your list.')) return
     const text = action === 'answer' ? (state.drafts[c.id] ?? c.answer ?? '') : undefined
@@ -69,7 +77,7 @@
       ['Ticket status', t.boardStatus || '–'],
       ['Emails', t.msgsIn != null ? `${t.msgsIn} from the customer, ${t.msgsOut} from us. Last from the customer ${when(t.lastIn)}${t.lastOut ? `, last reply ${when(t.lastOut)}` : ''}` : '–'],
     ]
-    return h('div', { class: 'card case' + (c.late ? ' late' : '') },
+    return h('div', { class: 'card case' + (c.late ? ' late' : '') + (focusId() === c.id ? ' focus' : ''), id: 'case_' + c.id },
       h('div', { class: 'head' },
         h('div', null, h('h3', { text: `${t.customerName || 'Customer'}: ${c.reason || 'Escalation'}` }),
           h('div', { class: 'm', text: `Escalated by ${c.by || 'the team'} · ${when(c.at)} · ${age(c.ageH)} ago${c.forwardedBy ? ` · passed on by ${c.forwardedBy}` : ''}` })),
@@ -98,6 +106,7 @@
         h('button', { class: 'btn sm', disabled: !!state.busy[c.id] || c.done, text: c.answer ? 'Update answer' : 'Send answer', onclick: () => act(c, 'answer') }),
         !c.done ? h('button', { class: 'btn ghost sm', disabled: !!state.busy[c.id], text: 'Done', onclick: () => act(c, 'done') }) : null,
         ext(t.link, 'Open the email thread'), ext(c.clickup?.url, 'ClickUp task'),
+        h('a', { class: 'btn ghost sm', href: '#' + c.id, text: 'Link to this case' }),
         c.answeredAt ? h('span', { class: 'm', text: 'Answered ' + when(c.answeredAt) }) : null,
         draft != null && draft !== (c.answer || '') ? h('span', { class: 'm', text: 'Not sent yet' }) : null,
         state.errs[c.id] ? h('span', { class: 'tag bad', text: state.errs[c.id] }) : null))
