@@ -17,6 +17,8 @@ const nextConfig = {
       { source: '/innaderm', destination: '/innaderm/index.html' },
       // Operations Command Center: the Operations Manager's own page (static app under public/om).
       { source: '/om', destination: '/om/index.html' },
+      // Calvin's page: only the support cases escalated to him (15 Dec 2026).
+      { source: '/calvin', destination: '/calvin/index.html' },
     ]
   },
   async headers() {
@@ -30,6 +32,8 @@ const nextConfig = {
       // The Command Center changes often: never let a browser keep an old copy.
       { source: '/om', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
       { source: '/om/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
+      { source: '/calvin', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
+      { source: '/calvin/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
     ]
   },
 }

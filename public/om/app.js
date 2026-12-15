@@ -353,13 +353,13 @@
   }
 
   // ---------- Escalations ----------
-  // Every escalation from the team comes to Khethiwe here (12 Dec 2026), with no
-  // ClickUp ping. She answers here and Kashif sees it on his ticket. Only
-  // "Forward to Calvin" makes a ClickUp task, because Calvin works in ClickUp.
-  // Older ClickUp tasks stay listed until they're closed.
+  // Escalations from the team (12 Dec 2026, no ClickUp ping for Khethiwe). She
+  // answers here and Kashif sees it on his ticket. Cases with Calvin (escalated
+  // straight to him, or forwarded by her) are on his page, /calvin, and show
+  // here with his answer. Older ClickUp tasks stay listed until they're closed.
   async function escAct(r, action) {
     const dash = r.source === 'dashboard'
-    if (action === 'forward' && !confirm(`Forward to Calvin?\n\n"${r.name}"\n\n${dash ? 'This creates a ClickUp task assigned to Calvin' : 'This adds Calvin to the ClickUp task'}, and ClickUp notifies him.`)) return
+    if (action === 'forward' && !confirm(`Forward to Calvin?\n\n"${r.name}"\n\n${dash ? 'It moves to his page (/calvin) and a ClickUp task is assigned to him' : 'This adds Calvin to the ClickUp task'}, so ClickUp notifies him.`)) return
     if (action === 'done' && !confirm(`Mark done?\n\n"${r.name}"\n\n${dash ? (r.withCalvin ? "This also closes Calvin's ClickUp task." : 'It leaves your list. Kashif still sees your answer on the ticket.') : 'This closes the ClickUp task.'}`)) return
     const dk = 'escans_' + r.id
     const text = action === 'answer' ? (state.drafts[dk] ?? r.answer ?? '') : undefined
@@ -387,18 +387,19 @@
           h('div', { class: 'm' }, h('span', { class: 'tag' + (r.late ? ' bad' : ''), text: `${ageTxt(r.ageH)} old` }), ' ', meta,
             r.cancellation || r.tags?.includes('cancellation') ? h('span', { class: 'tag', style: 'margin-left:6px', text: 'Pause or cancel' }) : null,
             r.source === 'clickup' ? h('span', { class: 'tag', style: 'margin-left:6px', text: 'Older ClickUp task' }) : null)),
-        h('div', null, dash ? h('span', { class: 'tag ' + (r.answer ? 'good' : 'bad'), text: r.answer ? 'Answered' : 'Waiting for you' }) : null,
-          r.withCalvin ? h('span', { class: 'tag warn', style: 'margin-left:6px', text: `With Calvin${r.calvinStatus ? ': ' + r.calvinStatus : ''}` }) : null)),
+        h('div', null, dash && r.to !== 'calvin' ? h('span', { class: 'tag ' + (r.answer ? 'good' : 'bad'), text: r.answer ? 'Answered' : 'Waiting for you' }) : null,
+          r.withCalvin ? h('span', { class: 'tag ' + (r.calvinAnswer ? 'good' : 'warn'), style: 'margin-left:6px', text: r.calvinAnswer ? 'Calvin answered' : `With Calvin${r.calvinStatus ? ': ' + r.calvinStatus : ''}` }) : null)),
       r.question ? h('p', { class: 'pre', style: 'margin:8px 0 0', text: (dash && r.reason ? r.reason + ': ' : '') + r.question }) : null,
       r.position ? h('p', { class: 'muted', style: 'margin:4px 0 0', text: 'Customer wants: ' + r.position }) : null,
+      r.calvinAnswer ? h('div', { class: 'said k', style: 'margin-top:8px' }, h('b', { text: `Calvin${r.calvinAnsweredAt ? ', ' + fmtWhen(r.calvinAnsweredAt) : ''}: ` }), r.calvinAnswer) : null,
       r.calvinComment ? h('div', { class: 'said k', style: 'margin-top:8px' }, h('b', { text: `Calvin, ${fmtWhen(r.calvinComment.at)}: ` }), r.calvinComment.text) : null,
       !r.calvinComment && r.latest ? h('div', { class: 'said', style: 'margin-top:8px' }, h('b', { text: `${r.latest.by}, ${fmtWhen(r.latest.at)}: ` }), r.latest.text) : null,
       dash ? h('div', { style: 'margin-top:10px' },
-        h('label', { class: 'hint', for: dk, text: 'Your answer (Kashif sees it on the ticket)' }),
+        h('label', { class: 'hint', for: dk, text: r.to === 'calvin' ? 'Your note (optional; Kashif sees it on the ticket)' : 'Your answer (Kashif sees it on the ticket)' }),
         h('textarea', { class: 'box', id: dk, rows: 3, value: draft ?? r.answer ?? '', placeholder: 'e.g. Approved: refund the 1-pack, product price only. Tell her it shows in 3 to 7 days.', oninput: (e) => { state.drafts[dk] = e.target.value } })) : null,
       h('div', { class: 'row-actions' },
         dash ? h('button', { class: 'btn sm', disabled: busy, text: r.answer ? 'Update answer' : 'Send answer', onclick: () => escAct(r, 'answer') }) : null,
-        ext(r.url, dash ? "Calvin's ClickUp task" : 'Open in ClickUp'), ext(r.gmail, 'Open the ticket'),
+        ext(r.url, dash ? "Calvin's ClickUp task" : 'Open in ClickUp'), ext(r.gmail, 'Open the ticket'), r.to === 'calvin' ? h('a', { class: 'btn ghost sm', href: '/calvin', target: '_blank', rel: 'noopener', text: "Calvin's page" }) : null,
         r.source !== 'board' && !r.withCalvin ? h('button', { class: 'btn ghost sm', disabled: busy, text: 'Forward to Calvin', onclick: () => escAct(r, 'forward') }) : null,
         r.source !== 'board' ? h('button', { class: 'btn ghost sm', disabled: busy, text: busy ? 'Saving…' : 'Done', onclick: () => escAct(r, 'done') }) : h('span', { class: 'hint', text: 'Marked "With Khethiwe" on the CS board without an escalation: change its status there.' }),
         draft != null && draft !== (r.answer || '') ? h('span', { class: 'hint', text: 'Not sent yet' }) : null,
@@ -408,7 +409,7 @@
     const e = state.esc
     const rows = e?.rows || []
     return h('div', null,
-      section('Escalations', 'Every escalation from the team comes here, not to ClickUp. Your answer shows on Kashif\'s ticket. Older than 24 hours without an answer is flagged. Only you bring in Calvin.',
+      section('Escalations', 'Escalations from the team, not in ClickUp. Your answer shows on Kashif\'s ticket. Cases with Calvin are on his page (/calvin) and show here with his answer. Yours older than 24 hours without an answer are flagged.',
         h('span', null, e?.clickupConnected ? ext(e.listUrl, 'Founder Escalations in ClickUp') : null, ' ', h('button', { class: 'btn ghost sm', text: state.loading.esc ? 'Checking…' : 'Check now', disabled: !!state.loading.esc, onclick: () => loadPart('esc', '/api/om/escalations?fresh=1') })),
         errBox('esc', 'Could not load escalations'),
         !e ? h('div', { class: 'card empty', text: 'Loading…' })

@@ -1,0 +1,23 @@
+/* Calvin's page: on top of /innaderm/styles.css (same tokens). */
+.wrap { max-width: 980px; }
+.case { display: grid; gap: 10px; margin-top: 14px; }
+.case.late { border-color: var(--bad); }
+.case .head { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+.case h3 { margin: 0; font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
+.case .m { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.case .ask { font-size: 15px; font-weight: 500; white-space: pre-wrap; margin: 0; }
+.case .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 13px; margin: 0; }
+.case .kv dt { color: var(--muted); }
+.case .kv dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.case h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 6px 0 0; }
+.case .msg { white-space: pre-wrap; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 13px; max-height: 260px; overflow: auto; margin: 0; overflow-wrap: anywhere; }
+.case .note { background: var(--warn-bg, #fff4e0); border-radius: 10px; padding: 8px 12px; font-size: 13px; white-space: pre-wrap; }
+.case table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.case th, .case td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+.case th { color: var(--muted); font-weight: 500; }
+.scrollx { overflow-x: auto; }
+textarea.box { width: 100%; border: 1px solid var(--line); background: var(--page); border-radius: 10px; padding: 10px 12px; font: 13.5px/1.55 Poppins, system-ui, sans-serif; resize: vertical; min-height: 90px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.actions a.btn { text-decoration: none; }
+.empty { color: var(--muted); font-size: 13px; padding: 14px 0; }
+@media (max-width: 560px) { .case .kv { grid-template-columns: 1fr; } .case .kv dt { margin-top: 6px; } }
