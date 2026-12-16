@@ -1746,6 +1746,7 @@
       h('div', { class: 'lbl' }, 'Reply ', pick, ' ', reset, useMatrix ? ' ' : null, useMatrix),
       tpl?.checklist ? h('div', { class: 'check' }, h('b', { text: 'Before sending: ' }), tpl.checklist) : null,
       !me ? h('div', { class: 'banner', style: 'margin:6px 0', text: 'Set your sign-off name in "Signing as" above.' }) : null,
+      CASE ? h('div', { class: 'muted', style: 'font-size:12px;margin:4px 0', text: 'Signing as Calvin. It goes from the support inbox into the customer\'s latest email thread, so they see one conversation.' }) : null,
       ta, warnBox,
       h('div', { class: 'actions' }, reply, send, copy, msg))
     const drafts = t.drafts.slice(0, 3)
@@ -1766,20 +1767,27 @@
     const call = async (body, btn) => {
       btn.disabled = true
       try {
-        if (DEMO) { t.caseLink = body.revoke ? null : { url: location.origin + '/case/demo', expiresAt: new Date(Date.now() + 30 * 864e5).toISOString(), opens: 0, createdBy: 'demo' }; render(); return }
+        if (DEMO) { t.caseLink = body.revoke ? null : { url: location.origin + '/case/demo', expiresAt: new Date(Date.now() + 30 * 864e5).toISOString(), opens: 0, createdBy: 'demo', note: body.note ?? t.caseLink?.note ?? '' }; render(); return }
         const r = await api('/cs/board/caselink', { method: 'POST', body: { id: t.id, ...body } })
         t.caseLink = body.revoke ? null : r.link; render()
       } catch (e) { alert(e.message); btn.disabled = false }
     }
+    const noteForm = (label) => {
+      const ta = h('textarea', { class: 'note', rows: 3, placeholder: 'Message for Calvin: what you need him to decide or do. He sees it first.' }, L?.note ?? (t.esc?.question ? `${t.esc.reason ? t.esc.reason + ': ' : ''}${t.esc.question}` : ''))
+      const go = h('button', { class: 'btn sm', text: label, onclick: () => { state.sharing = null; call({ note: ta.value }, go) } })
+      return h('div', { class: 'share', style: 'margin:6px 0' }, ta, h('div', { class: 'actions', style: 'margin-top:6px' }, go, h('button', { class: 'btn ghost sm', text: 'Cancel', onclick: () => { state.sharing = null; render() } })))
+    }
+    if (state.sharing === t.id) return noteForm(L ? 'Save message' : 'Create link')
     if (!L) {
-      const b1 = h('button', { class: 'btn ghost sm', text: 'Share case link', title: 'A page with the whole case that opens without a login. Paste it into ClickUp for Calvin. Works 30 days.', onclick: () => call({}, b1) })
+      const b1 = h('button', { class: 'btn ghost sm', text: 'Share case link', title: 'A page with this ticket that opens without a login. Paste it into ClickUp for Calvin. Works 30 days.', onclick: () => { state.sharing = t.id; render() } })
       return h('div', { class: 'share', style: 'margin:6px 0' }, b1)
     }
     const copy = h('button', { class: 'tbtn', text: 'Copy', onclick: (ev) => { try { navigator.clipboard.writeText(L.url); ev.target.textContent = 'Copied' } catch { ev.target.textContent = 'Copy failed' } } })
     const fresh = h('button', { class: 'tbtn', text: 'New link', onclick: () => { if (confirm('Make a new link? The old one keeps working until you revoke it.')) call({ fresh: true }, fresh) } })
     const rev = h('button', { class: 'tbtn', text: 'Revoke', onclick: () => { if (confirm('Turn off every share link for this ticket? Anyone with the link loses access.')) call({ revoke: true }, rev) } })
     return h('div', { class: 'share muted', style: 'font-size:11.5px;margin:6px 0' }, 'Case link (no login): ', h('a', { href: L.url, target: '_blank', rel: 'noopener', text: L.url.replace(/^https?:\/\//, '').slice(0, 48) + '…' }), ' ', copy, ' ',
-      `· works until ${new Date(L.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · opened ${L.opens || 0}× `, fresh, ' ', rev)
+      `· works until ${new Date(L.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · opened ${L.opens || 0}× `, fresh, ' ', rev,
+      h('div', { style: 'margin-top:4px' }, L.note ? `Message for Calvin: ${L.note} ` : 'No message for Calvin yet. ', h('button', { class: 'tbtn', text: L.note ? 'Edit message' : 'Add message', onclick: () => { state.sharing = t.id; render() } })))
   }
 
   function calvinBox(t, b, ra) {
@@ -2165,7 +2173,11 @@
         const b = demoBoard()
         const main = b.tickets.find((t) => t.flags.includes('chargeback')) || b.tickets[0]
         b.tickets = b.tickets.filter((t) => t.id === main.id || (main.customerEmail && t.customerEmail === main.customerEmail))
-        b.caseMode = { mainId: main.id, sharedBy: 'Kashif', sharedAt: new Date(Date.now() - 2 * 3600e3).toISOString(), expiresAt: new Date(Date.now() + 30 * 864e5).toISOString() }
+        b.caseMode = { mainId: main.id, sharedBy: 'Kashif', sharedAt: new Date(Date.now() - 2 * 3600e3).toISOString(), expiresAt: new Date(Date.now() + 30 * 864e5).toISOString(), note: 'Customer says the order never arrived and wants a refund. Tracking stopped 10 days ago. OK to refund the order, or send a replacement?' }
+        b.threads = Object.fromEntries(b.tickets.map((x) => [x.id, [
+          { at: x.firstIn, dir: 'in', from: 'Customer', text: x.excerpt || 'Hi, where is my order?' },
+          { at: new Date(new Date(x.firstIn).getTime() + 5 * 3600e3).toISOString(), dir: 'out', from: 'Kashif', text: 'Hi, thanks for your patience. Let me check the tracking for you and come back today.' },
+          { at: x.lastIn, dir: 'in', from: 'Customer', text: x.lastExcerpt || 'Still nothing. I want a refund.' }]]))
         state.board = b
       } else state.board = await caseApi('')
       const all = mergedTickets(state.board)
@@ -2188,10 +2200,35 @@
     else {
       const t = mergedTickets(b).find((x) => x.id === state.openTicket)
       if (!t) main.append(h('p', { class: 'muted', text: 'This case has no ticket.' }))
-      else main.append(h('div', { class: 'tlist', style: 'margin-top:16px' }, ticketRow(t, b)), messageKashifBox(t))
+      else main.append(fromKashifBox(t, cm), h('div', { class: 'tlist', style: 'margin-top:14px' }, ticketRow(t, b)), allEmailsBox(t, b), messageKashifBox(t))
     }
     frag.append(main)
     return frag
+  }
+  // What Kashif (or whoever shared it) wants from Calvin: first thing on the page.
+  function fromKashifBox(t, cm) {
+    const e = t.esc || {}
+    const note = cm?.note || (e.question ? `${e.reason ? e.reason + ': ' : ''}${e.question}` : '')
+    return h('div', { class: 'card', style: 'margin-top:16px;border-left:4px solid var(--ink)' },
+      h('div', { class: 'lbl', text: `From ${cm?.sharedBy || e.by || 'the team'}${cm?.sharedAt ? ' · ' + fmtStamp(cm.sharedAt) : ''}` }),
+      h('p', { style: 'font-size:16px;font-weight:500;white-space:pre-wrap;margin:6px 0 0', text: note || 'No message was added. The ticket is below.' }),
+      e.answer ? h('div', { class: 'cmt calvin', style: 'margin-top:8px' }, h('b', { text: 'Khethiwe ' }), h('p', { text: e.answer })) : null)
+  }
+  // Every email with this customer, each thread collapsible (the one being replied to open).
+  function allEmailsBox(t, b) {
+    const members = (t.members && t.members.length ? t.members : [t])
+    const msgs = b.threads || {}
+    return h('div', { class: 'card', style: 'margin-top:14px' },
+      h('div', { class: 'lbl', text: `All emails with this customer (${members.length} thread${members.length === 1 ? '' : 's'})` }),
+      members.map((m, i) => {
+        const list = msgs[m.id] || []
+        return h('details', { class: 'msg', open: i === 0 ? true : null, style: 'margin-top:8px' },
+          h('summary', { style: 'cursor:pointer' }, h('b', { text: m.subject || '(no subject)' }), h('span', { class: 'muted', text: ` · ${fmtStamp(m.lastIn || m.firstIn)} · ${list.length || (m.msgsIn + m.msgsOut)} messages · ${m.status}` }), i === 0 ? ' ' : null, i === 0 ? tag('replying here') : null),
+          list.length ? list.map((x) => h('div', { style: 'margin-top:10px;padding-top:8px;border-top:1px solid var(--hair)' },
+            h('div', { class: 'muted', style: 'font-size:12px', text: `${x.dir === 'out' ? (x.from === 'InnaDerm support' ? x.from : x.from + ' (InnaDerm)') : (m.customerName || 'Customer')} · ${fmtStamp(x.at)}${x.partial ? ' · start of the message' : ''}` }),
+            h('p', { style: 'white-space:pre-wrap;margin:4px 0 0', text: x.text || '(full text shows after the Gmail script update)' })))
+            : h('p', { class: 'muted', text: m.lastExcerpt || m.excerpt || 'No message text yet.' }))
+      }))
   }
   function messageKashifBox(t) {
     const e = t.esc || {}
