@@ -7,7 +7,8 @@
  *     the customer's name and address, who wrote each message and when, which
  *     agent signed each reply, the start of the customer's first message (to
  *     sort the ticket into a type) and their latest message (so the support
- *     board can show it). No attachments.
+ *     board can show it), and from v6 the text of each message (quoted
+ *     replies cut) for the shareable case page. No attachments.
  *   - every 15 minutes (with each sync), handles replies queued on the support board: "Put in Gmail
  *     as draft" becomes a draft in the right thread for the agent to check and
  *     send; "Send reply" goes to the customer straight away.
@@ -136,6 +137,7 @@ function sync() {
 function pack(thread, team) {
   const messages = []
   let customer = null, customerName = '', excerpt = '', lastExcerpt = '', hasCustomer = false
+  let textBudget = 20000
   thread.getMessages().forEach(function (m) {
     if (m.isDraft()) return
     let from = addr(m.getFrom())
@@ -153,8 +155,14 @@ function pack(thread, team) {
     }
     if (!isTeam && !form && SYSTEM_SENDERS.test(from)) return
     const msg = { id: m.getId(), at: m.getDate().toISOString(), dir: isTeam ? 'out' : 'in', agent: null }
+    // v6: the message's own text (quoted replies cut), for the shareable case
+    // page, so a reviewer never has to open Gmail. Capped to keep posts small.
+    const plain = m.getPlainBody()
+    msg.text = ownText(form ? formComment(plain) : plain).slice(0, 3000)
+    textBudget -= msg.text.length
+    if (textBudget < 0) msg.text = ''
     if (isTeam) {
-      msg.agent = agentOf(m.getPlainBody())
+      msg.agent = agentOf(plain)
     } else {
       hasCustomer = true
       const body = m.getPlainBody()
@@ -188,7 +196,7 @@ function post(threads, mailbox, backfillDone, backfill, heartbeat) {
 // go to the customer straight away. A refreshed draft deletes the one it
 // replaces (version 3). Runs at the start of each sync (every 15 minutes). The dashboard claims each
 // item as it hands it out, so a reply is never sent twice.
-const SCRIPT_VERSION = 5
+const SCRIPT_VERSION = 6
 function makeDrafts() {
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(1000)) return

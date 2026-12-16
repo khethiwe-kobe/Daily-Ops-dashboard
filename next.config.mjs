@@ -19,6 +19,8 @@ const nextConfig = {
       { source: '/om', destination: '/om/index.html' },
       // Calvin's page: only the support cases escalated to him (15 Dec 2026).
       { source: '/calvin', destination: '/calvin/index.html' },
+      // Shareable case page (no login; the token is the key).
+      { source: '/case/:token', destination: '/case/index.html' },
     ]
   },
   async headers() {
@@ -34,6 +36,8 @@ const nextConfig = {
       { source: '/om/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
       { source: '/calvin', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
       { source: '/calvin/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
+      // The case page holds customer data behind an unguessable link: never cache, index or leak the URL.
+      { source: '/case/:path*', headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }, { key: 'Referrer-Policy', value: 'no-referrer' }, { key: 'Content-Security-Policy', value: frame }] },
     ]
   },
 }

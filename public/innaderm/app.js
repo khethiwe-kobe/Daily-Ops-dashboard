@@ -1750,19 +1750,38 @@
     return box
   }
 
+  // Share case link (16 Dec 2026): a no-login page with the whole case for
+  // Calvin (orders, Loop, every email in full, the escalation). 30 days, revocable.
+  function shareBox(t) {
+    const L = t.caseLink
+    const call = async (body, btn) => {
+      btn.disabled = true
+      try {
+        if (DEMO) { t.caseLink = body.revoke ? null : { url: location.origin + '/case/demo', expiresAt: new Date(Date.now() + 30 * 864e5).toISOString(), opens: 0, createdBy: 'demo' }; render(); return }
+        const r = await api('/cs/board/caselink', { method: 'POST', body: { id: t.id, ...body } })
+        t.caseLink = body.revoke ? null : r.link; render()
+      } catch (e) { alert(e.message); btn.disabled = false }
+    }
+    if (!L) {
+      const b1 = h('button', { class: 'btn ghost sm', text: 'Share case link', title: 'A page with the whole case that opens without a login. Paste it into ClickUp for Calvin. Works 30 days.', onclick: () => call({}, b1) })
+      return h('div', { class: 'share', style: 'margin:6px 0' }, b1)
+    }
+    const copy = h('button', { class: 'tbtn', text: 'Copy', onclick: (ev) => { try { navigator.clipboard.writeText(L.url); ev.target.textContent = 'Copied' } catch { ev.target.textContent = 'Copy failed' } } })
+    const fresh = h('button', { class: 'tbtn', text: 'New link', onclick: () => { if (confirm('Make a new link? The old one keeps working until you revoke it.')) call({ fresh: true }, fresh) } })
+    const rev = h('button', { class: 'tbtn', text: 'Revoke', onclick: () => { if (confirm('Turn off every share link for this ticket? Anyone with the link loses access.')) call({ revoke: true }, rev) } })
+    return h('div', { class: 'share muted', style: 'font-size:11.5px;margin:6px 0' }, 'Case link (no login): ', h('a', { href: L.url, target: '_blank', rel: 'noopener', text: L.url.replace(/^https?:\/\//, '').slice(0, 48) + '…' }), ' ', copy, ' ',
+      `· works until ${new Date(L.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · opened ${L.opens || 0}× `, fresh, ' ', rev)
+  }
+
   function calvinBox(t, b, ra) {
     const box = h('div', { class: 'calvin' })
+    box.append(shareBox(t))
     // Escalations live on the dashboards (Khethiwe: /om, Calvin: /calvin); the answers show here.
     if (t.esc && (t.esc.status !== 'done' || t.esc.answer || t.esc.calvinAnswer)) {
       const e = t.esc, toCalvin = e.to === 'calvin'
       const ago = (ms) => (ms ? agoTxt(new Date(ms).toISOString()) : '')
       box.append(h('div', { class: 'lbl', text: `Escalated to ${toCalvin && !e.answer ? 'Calvin' : 'Khethiwe'} by ${e.by || 'the team'} · ${ago(e.at)}${toCalvin && e.answer ? ' · Khethiwe passed it to Calvin' : ''}${e.status === 'done' ? ' · closed' : ''}` }))
       if (e.question) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `${e.reason ? e.reason + ': ' : ''}${e.question}` }))
-      if (toCalvin) {
-        const link = `${location.origin}/calvin#esc_${t.id}`
-        box.append(h('div', { class: 'muted', style: 'font-size:11.5px;margin:4px 0' }, 'Link for Calvin: ', h('a', { href: link, target: '_blank', rel: 'noopener', text: link }), ' ',
-          h('button', { class: 'tbtn', text: 'Copy', onclick: (ev) => { try { navigator.clipboard.writeText(link); ev.target.textContent = 'Copied' } catch { ev.target.textContent = 'Copy failed' } } })))
-      }
       if (e.answer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Khethiwe ' }), h('span', { class: 'muted', text: ago(e.answeredAt) }), h('p', { text: e.answer })))
       if (e.calvinAnswer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin ' }), h('span', { class: 'muted', text: ago(e.calvinAnsweredAt) }), h('p', { text: e.calvinAnswer })))
       for (const cm of e.calvin?.comments || []) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin (ClickUp) ' }), h('span', { class: 'muted', text: agoTxt(cm.at) }), h('p', { text: cm.text })))
@@ -1795,6 +1814,7 @@
         const r = DEMO ? { escalation: { reason: reason.value, question: question.value, by: 'demo', at: Date.now(), status: 'open', to: to.toLowerCase() } } : await api('/cs/board/escalate', { method: 'POST', body: { id: t.id, to, reason: reason.value, question: question.value, customerPosition: position.value } })
         const e = r.escalation || {}
         t.esc = { reason: e.reason, question: e.question, by: e.by, at: e.at || Date.now(), status: 'open', to: to.toLowerCase(), answer: '', calvinAnswer: '' }; t.status = 'With ' + to; t.statusSet = true
+        if (r.caseLink) t.caseLink = r.caseLink
         state.escalating = null; render()
       } catch (e) { msg.textContent = e.message; go.disabled = false }
     } })
