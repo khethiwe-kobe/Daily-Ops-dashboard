@@ -724,8 +724,25 @@
       : orderFull(o)
     return h('div', { class: 'order-pop' }, h('div', { class: 'scrim', onclick: close }), h('div', { class: 'panel' }, h('div', { class: 'card-head' }, h('h2', { style: 'font-size:18px', text: (o.brand ? BN[o.brand] + ' ' : '') + (o.name || 'Order') }), h('div', { class: 'tools' }, h('button', { class: 'icon-btn', 'aria-label': 'Close', text: '×', onclick: close }))), body))
   }
-  const zendrop = { order: '', paid: '', issue: 'Not fulfilled', cb: false }
+  const zendrop = { order: '', paid: '', issue: 'Not fulfilled', cb: false, cbReason: 'PRODUCT_NOT_RECEIVED' }
+  // Chargeback messages (Khethiwe, 16 Dec 2026): "Problem:" is the reason for
+  // the dispute, then what Zendrop must send us. Keys are Shopify's reasons.
+  const CB_REASONS = {
+    PRODUCT_NOT_RECEIVED: ['Order not received', 'Please send proof of delivery.'],
+    FRAUDULENT: ['Customer says they did not make this purchase', 'Please send proof of delivery to the shipping address.'],
+    UNRECOGNIZED: ['Customer does not recognise the charge', 'Please send proof of delivery to the shipping address.'],
+    PRODUCT_UNACCEPTABLE: ['Product not as described or damaged', 'Please send proof of delivery and any packing photos or notes for this order.'],
+    SUBSCRIPTION_CANCELLED: ['Customer says the subscription was cancelled', 'Please send proof of fulfilment and the ship date.'],
+    CREDIT_NOT_PROCESSED: ['Customer says a refund was not processed', 'Please confirm whether this order shipped or was cancelled, with tracking.'],
+    DUPLICATE: ['Customer says they were charged twice', 'Please confirm whether this order shipped, with tracking.'],
+    GENERAL: ['Chargeback (no specific reason)', 'Please send proof of fulfilment and delivery.'],
+  }
   function zText() {
+    const paidCb = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
+    if (zendrop.cb) {
+      const [why, need] = CB_REASONS[zendrop.cbReason] || CB_REASONS.GENERAL
+      return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paidCb}. Problem: ${why}. ${need}\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
+    }
     const ask = { 'Hold: customer asked to cancel or refund': 'Please hold this order and do not ship it until we confirm. If it has already left the warehouse, send us the tracking number today.', 'Not fulfilled': 'Please fulfil it today and send the tracking number.', 'No tracking uploaded': 'Please upload the tracking number today.', 'Tracking not moving': 'Please open a trace with the carrier and tell us where the parcel is.', 'Wrong item sent': 'Please send the correct item and confirm the new tracking.', Damaged: 'Please send a replacement and confirm the new tracking.' }[zendrop.issue]
     const paid = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
     return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. ${zendrop.issue === 'Hold: customer asked to cancel or refund' ? 'The customer has asked us to cancel or refund it.' : 'Problem: ' + zendrop.issue.toLowerCase() + '.'}\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
@@ -756,7 +773,8 @@
     const zo = h('input', { value: zendrop.order, oninput: (e) => { zendrop.order = e.target.value; out.value = zText() } })
     const zp = h('input', { type: 'date', value: zendrop.paid, oninput: (e) => { zendrop.paid = e.target.value; out.value = zText() } })
     const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged', 'Hold: customer asked to cancel or refund'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
-    const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; out.value = zText() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
+    const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; render() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
+    const zr = h('select', { onchange: (e) => { zendrop.cbReason = e.target.value; out.value = zText() } }, Object.entries(CB_REASONS).map(([k, [l]]) => h('option', { value: k, text: l, selected: k === zendrop.cbReason })))
     const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Sharmaine, Rachel or Roman at Zendrop.' })
     const synced = f ? (state.syncError ? `Order sync failed: ${state.syncError}. This list may be out of date.` : `From the synced order copy, newest change ${fmtWhen(f.lastOrderUpdate)}. Open an order to see it live.`) : null
     return h('div', null, ...head,
@@ -774,7 +792,7 @@
         h('div', { class: 'card' }, f?.stuck?.length ? tbl(f.stuck.slice(0, 40), [['Order', (r) => ordLink(r.name)], ['Shipped', (r) => `${r.daysInTransit} days ago`], ['Carrier', (r) => `${r.carrier || '–'} ${r.tracking || ''}`], ['Country', (r) => r.country || '–'], ['Last status', (r) => lowStatus(r.shipping)], ['', (r) => zBtn(r, 'Tracking not moving')]]) : h('div', { class: 'empty', text: f ? 'Nothing stuck.' : 'Loading…' })))
         : h('div', { class: 'note', text: 'Serentia tracking checks (shipped without tracking, stuck in transit) come once the Serentia order sync is set up on the connected Shopify app.' }),
       section('Message for Zendrop', 'Pick an order above, or fill it in.', null,
-        h('div', { class: 'card' }, h('div', { class: 'form-grid' }, field('Order', zo), field('Paid on', zp), field('Problem', zi), field('Chargeback open', zc)), h('div', { style: 'margin-top:10px' }, out),
+        h('div', { class: 'card' }, h('div', { class: 'form-grid' }, field('Order', zo), field('Paid on', zp), field('Chargeback open', zc), zendrop.cb ? field('Reason for dispute', zr) : field('Problem', zi)), h('div', { style: 'margin-top:10px' }, out),
           h('div', { class: 'row-actions' }, h('button', { class: 'btn sm', text: 'Copy message', onclick: async () => { try { await navigator.clipboard.writeText(out.value); copyMsg.textContent = 'Copied.' } catch { out.select(); copyMsg.textContent = 'Press Ctrl+C to copy.' } } }), copyMsg))))
   }
 
@@ -802,8 +820,16 @@
         h('thead', null, h('tr', null, ['Month opened', 'Renewal', 'First sub order', 'One-time', 'Not readable'].map((x, i) => h('th', { class: i ? 'num' : null, text: x })))),
         h('tbody', null, d.months.map((m) => h('tr', null, h('td', { text: m.month }), ...['renewal', 'first', 'one-time', 'unknown'].map((k) => h('td', { class: 'num', text: String(m[k]) }))))))) : null,
       total ? h('details', { class: 'card', style: 'margin-top:12px' }, h('summary', { text: `All ${total} disputes` }), h('div', { class: 'scrollx' }, h('table', { class: 'tbl' },
-        h('thead', null, h('tr', null, ['Order', 'Opened', 'Order type', 'Reason', 'Status', 'Amount'].map((x, i) => h('th', { class: i === 5 ? 'num' : null, text: x })))),
-        h('tbody', null, d.rows.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: DTYPE[x.type] }), h('td', { text: lowStatus(x.reason) }), h('td', { text: lowStatus(x.status) }), h('td', { class: 'num', text: money(x.amount) }))))))) : null)
+        h('thead', null, h('tr', null, ['Order', 'Opened', 'Order type', 'Reason', 'Status', 'Amount', ''].map((x, i) => h('th', { class: i === 5 ? 'num' : null, text: x })))),
+        h('tbody', null, d.rows.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: DTYPE[x.type] }), h('td', { text: lowStatus(x.reason) }), h('td', { text: lowStatus(x.status) }), h('td', { class: 'num', text: money(x.amount) }),
+          h('td', null, x.order ? h('button', { class: 'tbtn', text: 'Zendrop', title: 'Write the chargeback message to Zendrop', onclick: () => cbToZendrop(x) }) : null))))))) : null)
+  }
+
+  // A dispute row's "Zendrop" button: fills the chargeback message on the Fulfilment tab.
+  function cbToZendrop(x) {
+    zendrop.order = x.order; zendrop.paid = x.placed ? String(x.placed).slice(0, 10) : ''; zendrop.cb = true
+    zendrop.cbReason = CB_REASONS[x.reason] ? x.reason : 'GENERAL'
+    setView('fulfil'); setTimeout(() => { const z = $('#zout'); z && z.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, 50)
   }
 
   // ---------- Chargebacks & CS ----------
