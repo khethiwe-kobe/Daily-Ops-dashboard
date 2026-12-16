@@ -741,11 +741,11 @@
     const paidCb = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
     if (zendrop.cb) {
       const [why, need] = CB_REASONS[zendrop.cbReason] || CB_REASONS.GENERAL
-      return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paidCb}. Problem: ${why}. ${need}\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
+      return `Hi team, @Madel @Rachel Zhang\n\nOrder ${zendrop.order || '[order]'} was paid on ${paidCb}. Problem: ${why}. ${need}\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.\n\nPlease confirm once done. Thank you.`
     }
     const ask = { 'Hold: customer asked to cancel or refund': 'Please hold this order and do not ship it until we confirm. If it has already left the warehouse, send us the tracking number today.', 'Not fulfilled': 'Please fulfil it today and send the tracking number.', 'No tracking uploaded': 'Please upload the tracking number today.', 'Tracking not moving': 'Please open a trace with the carrier and tell us where the parcel is.', 'Wrong item sent': 'Please send the correct item and confirm the new tracking.', Damaged: 'Please send a replacement and confirm the new tracking.' }[zendrop.issue]
     const paid = zendrop.paid ? parseYmd(zendrop.paid).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : '[date]'
-    return `Hi team,\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. ${zendrop.issue === 'Hold: customer asked to cancel or refund' ? 'The customer has asked us to cancel or refund it.' : 'Problem: ' + zendrop.issue.toLowerCase() + '.'}\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.\n\nKhethiwe, Operations`
+    return `Hi team, @Madel @Rachel Zhang\n\nOrder ${zendrop.order || '[order]'} was paid on ${paid}. ${zendrop.issue === 'Hold: customer asked to cancel or refund' ? 'The customer has asked us to cancel or refund it.' : 'Problem: ' + zendrop.issue.toLowerCase() + '.'}\n${ask}${zendrop.cb ? '\n\nThe customer has opened a chargeback, so this is urgent: we need proof of fulfilment and tracking as soon as possible.' : ''}\n\nPlease confirm once done. Thank you.`
   }
   function orderRow(o) {
     const k = 'o' + o.id, open = state.open.has(k)
@@ -775,7 +775,7 @@
     const zi = h('select', { onchange: (e) => { zendrop.issue = e.target.value; out.value = zText() } }, ['Not fulfilled', 'No tracking uploaded', 'Tracking not moving', 'Wrong item sent', 'Damaged', 'Hold: customer asked to cancel or refund'].map((x) => h('option', { text: x, selected: x === zendrop.issue })))
     const zc = h('select', { onchange: (e) => { zendrop.cb = e.target.value === 'Yes'; render() } }, ['No', 'Yes'].map((x) => h('option', { text: x, selected: (x === 'Yes') === zendrop.cb })))
     const zr = h('select', { onchange: (e) => { zendrop.cbReason = e.target.value; out.value = zText() } }, Object.entries(CB_REASONS).map(([k, [l]]) => h('option', { value: k, text: l, selected: k === zendrop.cbReason })))
-    const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Sharmaine, Rachel or Roman at Zendrop.' })
+    const copyMsg = h('span', { class: 'note', style: 'margin:0', text: 'For Madel and Rachel Zhang at Zendrop. In Slack, pick each name from the @ list so they get notified.' })
     const synced = f ? (state.syncError ? `Order sync failed: ${state.syncError}. This list may be out of date.` : `From the synced order copy, newest change ${fmtWhen(f.lastOrderUpdate)}. Open an order to see it live.`) : null
     return h('div', null, ...head,
       h('div', { class: 'kpis section' },
