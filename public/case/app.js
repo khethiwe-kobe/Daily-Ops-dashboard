@@ -61,10 +61,56 @@
         t.main ? h('span', { class: 'tag', text: 'this ticket' }) : null),
       t.note ? h('div', { class: 'note' }, h('b', { text: 'Team note: ' }), t.note) : null,
       t.fullText ? msgs.map((m) => h('div', { class: 'msg ' + m.dir }, h('div', { class: 'who', text: `${m.from} · ${when(m.at)}` }), h('div', { class: 'text', text: m.text || '(no text synced for this message)' })))
-        : [h('div', { class: 'banner', text: 'Full email text is not synced for this thread yet. The start of the first and the latest customer message:' }),
+        : [h('div', { class: 'banner', text: 'Full thread after the Gmail script update. For now: the start of the first and the latest customer message.' }),
           t.firstExcerpt ? h('div', { class: 'msg in' }, h('div', { class: 'who', text: `Customer · ${when(t.firstIn)}` }), h('div', { class: 'text', text: t.firstExcerpt })) : null,
           t.lastExcerpt && t.lastExcerpt !== t.firstExcerpt ? h('div', { class: 'msg in' }, h('div', { class: 'who', text: `Customer · ${when(t.lastIn)}` }), h('div', { class: 'text', text: t.lastExcerpt })) : null,
           h('p', { class: 'small muted', style: 'margin-top:6px', text: msgs.map((m) => `${m.from.split(' ')[0]} ${when(m.at)}`).join(' · ') })])
+  }
+
+  // Reply to the customer from this page: same Gmail thread, sent by the
+  // support inbox. Needs Calvin's send passcode once per device.
+  const DEV_KEY = 'inn.calvin.device'
+  const getDev = () => { try { return localStorage.getItem(DEV_KEY) } catch { return null } }
+  const setDev = (v) => { try { localStorage.setItem(DEV_KEY, v) } catch {} }
+  const STATUS = { pending: 'queued, goes out within about 5 minutes', claimed: 'sending', sent: 'sent', failed: 'failed', cancelled: 'cancelled', replaced: 'replaced' }
+  function replyBox(c) {
+    const box = h('div', { class: 'card reply' })
+    box.append(h('h3', { text: 'Reply to the customer' }), h('p', { class: 'small muted', text: `Goes from the support inbox into this email thread${c.canReplyTo ? ' to ' + c.canReplyTo : ''}, so the customer sees one conversation. The team sees it on the ticket as "Calvin replied". No attachments.` }))
+    for (const r of c.replies || []) box.append(h('div', { class: 'msg out' }, h('div', { class: 'who', text: `${r.by || 'Calvin'} · ${when(r.at)} · ${STATUS[r.status] || r.status}${r.error ? ' (' + r.error + ')' : ''}` }), h('div', { class: 'text', text: r.text })))
+    if (!c.canReplyTo) { box.append(h('p', { class: 'muted', text: 'No customer email on this ticket, so a reply cannot be sent from here.' })); return box }
+    const body = h('textarea', { placeholder: 'Write to the customer…', rows: 6 })
+    const sign = h('input', { type: 'text', value: 'Calvin, InnaDerm', 'aria-label': 'Sign-off', style: 'width:100%;border:1px solid var(--line);background:var(--page);color:var(--ink);border-radius:10px;padding:8px 12px;font:13.5px Poppins,system-ui,sans-serif' })
+    const pass = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Send passcode', 'aria-label': 'Send passcode', style: 'width:100%;max-width:260px;border:1px solid var(--line);background:var(--page);color:var(--ink);border-radius:10px;padding:8px 12px;font:13.5px Poppins,system-ui,sans-serif' })
+    const msg = h('span', { class: 'small muted' })
+    const confirmBox = h('div')
+    const review = h('button', { class: 'btn primary', text: 'Review email', onclick: () => {
+      const text = body.value.trim()
+      if (!text) { msg.textContent = 'Write the reply first.'; return }
+      if (!getDev() && !pass.value.trim()) { msg.textContent = 'Enter your send passcode.'; return }
+      msg.textContent = ''
+      const signoff = sign.value.trim() || 'Calvin, InnaDerm'
+      const full = `${text}\n\n${signoff.replace(/,\s*/, '\n')}`
+      const send = h('button', { class: 'btn primary', text: `Send to ${c.canReplyTo}`, onclick: async () => {
+        send.disabled = true; msg.textContent = 'Sending…'
+        try {
+          if (token === 'demo') { c.replies = [...(c.replies || []), { at: Date.now(), by: 'Calvin', text: full, status: 'pending' }]; render(c); return }
+          const r = await fetch(`/api/case/${encodeURIComponent(token)}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: text, signoff, confirm: true, device: getDev(), passcode: pass.value }) })
+          const j = await r.json().catch(() => ({}))
+          if (!r.ok) { if (j.needPasscode || r.status === 403) { try { localStorage.removeItem(DEV_KEY) } catch {} } throw new Error(j.error || 'Could not send') }
+          if (j.device) setDev(j.device)
+          c.replies = [...(c.replies || []), { at: Date.now(), by: 'Calvin', text: j.text || full, status: 'pending' }]; render(c)
+        } catch (err) { msg.textContent = err.message; send.disabled = false }
+      } })
+      confirmBox.replaceChildren(h('div', { class: 'card', style: 'border-color:var(--accent)' },
+        h('div', { class: 'small muted', text: `To: ${c.canReplyTo} · in the thread "${(c.threads || []).find((t) => t.main)?.subject || c.ticket?.subject || ''}"` }),
+        h('div', { class: 'text', style: 'white-space:pre-wrap;margin:8px 0', text: full }),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, send, h('button', { class: 'btn', text: 'Edit', onclick: () => confirmBox.replaceChildren() }))))
+    } })
+    box.append(body, h('div', { class: 'small muted', style: 'margin:8px 0 4px', text: 'Sign-off' }), sign,
+      getDev() ? h('p', { class: 'small muted', style: 'margin-top:8px', text: 'This device can send (passcode remembered).' }) : h('div', { style: 'margin-top:8px' }, pass),
+      h('div', { style: 'margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, review, msg), confirmBox)
+    if (c.scriptCanSend === false && token !== 'demo') box.append(h('div', { class: 'banner', text: 'The Gmail script in the support inbox is too old to send. Replies wait until it is updated.' }))
+    return box
   }
 
   function answerBox(c) {
@@ -134,6 +180,7 @@
 
       h('h2', { text: `Emails with this customer (${sorted.length} thread${sorted.length === 1 ? '' : 's'})` }),
       sorted.map(threadCard),
+      replyBox(c),
 
       h('h2', { text: 'Internal notes' }),
       h('div', { class: 'card' }, kv([
@@ -147,7 +194,7 @@
     customer: { name: 'Jordan Example', email: 'jordan@example.com', orders: 2, spent: 124.85, vip: true },
     ticket: { subject: 'Where are my orders?', category: 'Chargeback / dispute threat', status: 'With Calvin', note: 'Replacement sent 2 Dec after the first parcel stalled.', reason: 'Not received / lost', reasonNote: '', flags: ['chargeback'] },
     escalation: { to: 'calvin', reason: 'Chargeback or dispute', question: 'Customer says they will report us as a scam. First order never arrived, replacement sent 2 Dec. They now want a refund and the subscription cancelled. OK to refund the first order and cancel?', position: 'Refund and cancel', by: 'Kashif', at: Date.now() - 3 * 36e5, khethiwe: '' },
-    clickup: { comments: [] },
+    clickup: { comments: [] }, replies: [], canReplyTo: 'jordan@example.com', scriptCanSend: true,
     flags: { words: ['chargeback'], disputes: [] },
     subscription: { subs: [{ status: 'ACTIVE', next: Math.floor(Date.now() / 1000) + 9 * 86400 }] },
     orders: [

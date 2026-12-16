@@ -1777,16 +1777,17 @@
     const box = h('div', { class: 'calvin' })
     box.append(shareBox(t))
     // Escalations live on the dashboards (Khethiwe: /om, Calvin: /calvin); the answers show here.
-    if (t.esc && (t.esc.status !== 'done' || t.esc.answer || t.esc.calvinAnswer)) {
+    if (t.esc && (t.esc.status !== 'done' || t.esc.answer || t.esc.calvinAnswer || (t.esc.replies || []).length)) {
       const e = t.esc, toCalvin = e.to === 'calvin'
       const ago = (ms) => (ms ? agoTxt(new Date(ms).toISOString()) : '')
       box.append(h('div', { class: 'lbl', text: `Escalated to ${toCalvin && !e.answer ? 'Calvin' : 'Khethiwe'} by ${e.by || 'the team'} · ${ago(e.at)}${toCalvin && e.answer ? ' · Khethiwe passed it to Calvin' : ''}${e.status === 'done' ? ' · closed' : ''}` }))
       if (e.question) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `${e.reason ? e.reason + ': ' : ''}${e.question}` }))
       if (e.answer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Khethiwe ' }), h('span', { class: 'muted', text: ago(e.answeredAt) }), h('p', { text: e.answer })))
       if (e.calvinAnswer) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin ' }), h('span', { class: 'muted', text: ago(e.calvinAnsweredAt) }), h('p', { text: e.calvinAnswer })))
+      for (const rp of e.replies || []) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: `${rp.by || 'Calvin'} replied to the customer ` }), h('span', { class: 'muted', text: ago(rp.at) + ' · don\'t reply again' }), h('p', { text: rp.text })))
       for (const cm of e.calvin?.comments || []) box.append(h('div', { class: 'cmt calvin' }, h('b', { text: 'Calvin (ClickUp) ' }), h('span', { class: 'muted', text: agoTxt(cm.at) }), h('p', { text: cm.text })))
-      if (!e.answer && !e.calvinAnswer && !(e.calvin?.comments || []).length) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `No answer from ${toCalvin ? 'Calvin' : 'Khethiwe'} yet.` }))
-      if (e.status !== 'done') return box
+      if (!e.answer && !e.calvinAnswer && !(e.replies || []).length && !(e.calvin?.comments || []).length) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `No answer from ${toCalvin ? 'Calvin' : 'Khethiwe'} yet.` }))
+      if (e.status !== 'done' && (e.question || e.answer || e.calvinAnswer)) return box
     }
     if (t.clickup) {
       box.append(h('div', { class: 'lbl' }, `With ${escalatedTo(t)} in ClickUp `, h('a', { href: t.clickup.url, target: '_blank', rel: 'noopener', text: 'Open task' }), t.clickup.status ? ` · ${t.clickup.status}` : ''))
