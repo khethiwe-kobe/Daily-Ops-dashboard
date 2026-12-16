@@ -19,8 +19,8 @@ const nextConfig = {
       { source: '/om', destination: '/om/index.html' },
       // Calvin's page: only the support cases escalated to him (15 Dec 2026).
       { source: '/calvin', destination: '/calvin/index.html' },
-      // Shareable case page (no login; the token is the key).
-      { source: '/case/:token', destination: '/case/index.html' },
+      // Shareable case link (no login; the token is the key): the Support board's ticket view in case mode.
+      { source: '/case/:token', destination: '/innaderm/index.html' },
     ]
   },
   async headers() {

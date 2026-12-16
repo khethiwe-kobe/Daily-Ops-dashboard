@@ -156,7 +156,6 @@
     loadPart('desk', '/api/om/desk').then(syncShopify)
     loadPart('settings', '/api/om/settings')
     loadPart('esc', '/api/om/escalations')
-    loadPart('calvinPass', '/api/om/calvin-passcode')
     loadSubs(false)
     loadAccess()
     loadBrand(state.brand, true)
@@ -420,25 +419,7 @@
             !e.clickupConnected ? h('div', { class: 'note', text: 'ClickUp is not connected (INNADERM_CLICKUP_TOKEN missing): older ClickUp tasks and Forward to Calvin are off.' }) : null,
             rows.length ? h('div', { class: 'lessons' }, rows.map(escRow)) : h('div', { class: 'card empty', text: 'No open escalations.' }),
             e.checkedAt ? h('div', { class: 'hint', style: 'margin-top:8px', text: `Checked ${fmtWhen(e.checkedAt)}${e.stale ? ' (old copy)' : ''}` }) : null)),
-      passcodeCard())
-  }
-  // Calvin can email a customer from a shared case link only with this
-  // passcode (16 Dec 2026). Never shown again; a new one signs out his devices.
-  function passcodeCard() {
-    const p = state.calvinPass
-    const input = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'New passcode (6+ characters)', style: 'max-width:260px' })
-    const msg = h('span', { class: 'hint' })
-    const save = h('button', { class: 'btn sm', text: p?.set ? 'Change passcode' : 'Set passcode', onclick: async () => {
-      if (input.value.trim().length < 6) { msg.textContent = 'Use at least 6 characters.'; return }
-      if (p?.set && !confirm('Change the passcode? Calvin will need the new one on every device.')) return
-      save.disabled = true
-      try { await api('/api/om/calvin-passcode', { method: 'POST', body: { passcode: input.value } }); input.value = ''; msg.textContent = 'Saved. Give Calvin the new passcode yourself, not in ClickUp.'; loadPart('calvinPass', '/api/om/calvin-passcode') } catch (err) { msg.textContent = err.message }
-      save.disabled = false
-    } })
-    return section("Calvin's send passcode", 'Calvin needs this to email a customer from a shared case link. He enters it once per device. Wrong codes are limited.', null,
-      h('div', { class: 'card' },
-        h('p', { class: 'hint', style: 'margin:0 0 8px', text: !p ? 'Loading…' : p.set ? `Set by ${p.setBy || '?'} on ${fmtWhen(p.setAt)} · ${p.devices} device${p.devices === 1 ? '' : 's'} signed in` : 'Not set: Calvin cannot email customers from a case link yet.' }),
-        h('div', { class: 'row-actions', style: 'margin:0' }, input, save, msg)))
+    )
   }
 
   // ---------- Learning ----------

@@ -13,6 +13,9 @@
   const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)']
   const params = new URLSearchParams(location.search)
   const DEMO = params.get('demo') === '1'
+  // Shared case link (/case/<token>): the Support board's ticket view for one
+  // customer, no login, for Calvin. /case/demo shows made-up data.
+  const CASE = (location.pathname.match(/^\/case\/([A-Za-z0-9_-]{43}|demo)\/?$/) || [])[1] || null
   const LS_MERGE = 'inn.board.merge'
 
   const state = {
@@ -119,6 +122,7 @@
 
   async function boot() {
     applyTheme()
+    if (CASE) return bootCase()
     if (DEMO) { state.me = { name: 'Demo viewer', role: 'admin' }; state.data = demoData(); state.cs = demoCs(); state.board = demoBoard(); state.board.reasonStats = localReasonStats(state.board); state.ser = demoSerentia(); render(); return }
     if (state.token || document.cookie.includes('inn_session')) {
       try { state.me = await api('/auth/me') } catch { state.me = null }
@@ -588,6 +592,7 @@
   function render() {
     const app = $('#app')
     app.replaceChildren()
+    if (CASE) return app.append(caseView())
     if (!state.me) return app.append(loginView())
     fixView()
     app.append(topBar(), state.view === 'cs' ? csView() : state.view === 'board' ? boardView() : state.view === 'matrix' ? matrixView() : state.view === 'serentia' ? serentiaView() : mainView(), drawer())
@@ -1425,6 +1430,7 @@
   const PLACEHOLDER_RE = /\[[A-Z][A-Z0-9 ,.:;'’()/&+-]{2,}\]/g
 
   function signer() {
+    if (CASE) return 'Calvin'
     const saved = safeGet(LS_SIGNER)
     if (saved) return saved
     const n = String(state.me?.name || '').replace(/\(.*\)/, '').trim()
@@ -1636,7 +1642,7 @@
     const open = state.openTicket === t.id
     const lastDraft = t.drafts[0]
     const row = h('div', { class: 'trow' + (open ? ' open' : '') + (t.reopened ? ' back' : '') })
-    row.append(h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { state.openTicket = open ? null : t.id; render() } },
+    row.append(h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { if (CASE) return; state.openTicket = open ? null : t.id; render() } },
       slaChip(t),
       h('span', { class: 'who' }, h('b', { text: t.customerName || t.customerEmail || 'Unknown', title: t.customerEmail || '' }), t.vip ? tag('VIP', 'warn') : null),
       h('span', { class: 'subj' }, h('span', { class: 's', text: t.subject }), h('span', { class: 'when', title: `First contact ${fmtStamp(t.firstIn)}`, text: fmtStamp(t.lastIn) })),
@@ -1678,13 +1684,16 @@
         h('td', { class: 'num', text: '$' + o.total.toFixed(2) })))))) : h('p', { class: 'muted', style: 'margin:4px 0', text: b.shopifyReady ? 'No order found for this email or order number. Ask for their #INN number.' : 'Shopify not connected yet: order details appear once the Shopify keys are in.' }))
     left.append(h('div', { class: 'lbl', style: 'margin-top:12px', text: 'Subscription (Loop)' }))
     left.append(subDetail(t, b))
-    // Working state
-    left.append(h('div', { class: 'work' },
+    // Working state (a shared case link shows it read-only)
+    if (CASE) {
+      left.append(h('div', { class: 'muted', style: 'font-size:12px;margin-top:10px', text: `Status: ${t.status} · Type: ${t.category}` }))
+      if (t.note) left.append(h('div', { class: 'msg', style: 'margin-top:6px' }, h('div', { class: 'lbl', text: 'Internal note' }), h('p', { text: t.note })))
+    } else left.append(h('div', { class: 'work' },
       h('label', null, 'Status ', h('select', { onchange: (e) => saveTicket(t, { status: e.target.value }) }, b.statuses.map((s) => h('option', { value: s, selected: s === t.status, text: s })))),
       h('label', null, 'Type ', h('select', { onchange: (e) => saveTicket(t, { category: e.target.value === t.autoCategory ? '' : e.target.value }) }, Object.keys(b.defaults).map((c) => h('option', { value: c, selected: c === t.category, text: c })))),
       h('textarea', { class: 'note', rows: 2, placeholder: 'Internal note (not sent to the customer)', onchange: (e) => saveTicket(t, { note: e.target.value }) }, t.note || '')))
     if (t.statusBy) left.append(h('div', { class: 'muted', style: 'font-size:11.5px;margin-top:4px', text: `Last change by ${t.statusBy} ${agoTxt(t.statusAt)}` }))
-    left.append(reasonBox(t, b))
+    if (CASE) { if (t.reason) left.append(h('div', { class: 'muted', style: 'font-size:12px;margin-top:4px', text: `Customer's reason: ${t.reason}${t.reasonNote ? ' (' + t.reasonNote + ')' : ''}` })) } else left.append(reasonBox(t, b))
     const ra = window.InnRefund ? window.InnRefund.assess(t) : null
     if (ra) left.append(refundBox(t, ra))
     left.append(calvinBox(t, b, ra))
@@ -1718,8 +1727,8 @@
       }
       send.disabled = reply.disabled = true; msg.textContent = 'Queuing…'
       try {
-        const r = DEMO ? { id: Date.now() } : await api('/cs/board/draft', { method: 'POST', body: { id: t.id, body: c.text, template: c.template, category: t.category, action } })
-        t.drafts.unshift({ id: r.id, action, status: 'pending', source: 'agent', at: new Date().toISOString(), by: state.me.name })
+        const r = DEMO || CASE === 'demo' ? { id: Date.now() } : CASE ? await caseApi('/draft', { id: t.id, body: c.text, template: c.template, category: t.category, action }) : await api('/cs/board/draft', { method: 'POST', body: { id: t.id, body: c.text, template: c.template, category: t.category, action } })
+        t.drafts.unshift({ id: r.id, action, status: 'pending', source: 'agent', at: new Date().toISOString(), by: CASE ? 'Calvin' : state.me.name })
         if (action === 'draft') { t.status = 'Drafted'; t.statusSet = true }
         if (action === 'send' && b.draftScript && !(b.draftScript.version >= 2)) msg.textContent = 'Queued, but the Gmail script needs updating before it can send: paste the new script and run "upgrade".'
         else msg.textContent = action === 'send' ? 'Sending. It goes out within about a minute; you can cancel below until then.' : 'Queued. It appears as a draft in the Gmail thread within a minute or two; check it there and press Send.'
@@ -1742,7 +1751,7 @@
     const drafts = t.drafts.slice(0, 3)
     const STATE = { created: 'in Gmail drafts', sent: 'sent to the customer', pending: 'waiting for the Gmail script', claimed: 'being processed by Gmail', failed: 'failed', cancelled: 'cancelled', replaced: 'replaced by a newer one' }
     const cancel = async (d) => {
-      try { if (!DEMO) await api('/cs/board/draft', { method: 'POST', body: { id: t.id, cancel: d.id } }); d.status = 'cancelled'; render() } catch (e) { alert(e.message); loadBoard(true) }
+      try { if (CASE && CASE !== 'demo') await caseApi('/draft', { id: t.id, cancel: d.id }); else if (!DEMO && !CASE) await api('/cs/board/draft', { method: 'POST', body: { id: t.id, cancel: d.id } }); d.status = 'cancelled'; render() } catch (e) { alert(e.message); if (!CASE) loadBoard(true) }
     }
     if (drafts.length) box.append(h('div', { class: 'muted', style: 'font-size:11.5px;margin-top:6px' }, drafts.map((d) => h('div', null,
       `${d.source === 'auto' ? 'Auto-draft' : (d.action === 'send' ? 'Reply by ' : 'Draft by ') + (d.by || '?')} · ${fmtStamp(d.at)}: ${STATE[d.status] || d.status}${d.error ? ' (' + d.error + ')' : ''}`,
@@ -1775,7 +1784,7 @@
 
   function calvinBox(t, b, ra) {
     const box = h('div', { class: 'calvin' })
-    box.append(shareBox(t))
+    if (!CASE) box.append(shareBox(t))
     // Escalations live on the dashboards (Khethiwe: /om, Calvin: /calvin); the answers show here.
     if (t.esc && (t.esc.status !== 'done' || t.esc.answer || t.esc.calvinAnswer || (t.esc.replies || []).length)) {
       const e = t.esc, toCalvin = e.to === 'calvin'
@@ -1796,6 +1805,7 @@
       if (!(t.clickup.comments || []).length) box.append(h('p', { class: 'muted', style: 'margin:4px 0', text: `No reply from ${escalatedTo(t)} yet.` }))
       return box
     }
+    if (CASE) return box
     if (!state.escalating || state.escalating !== t.id) {
       box.append(h('button', { class: 'btn ghost sm', text: 'Escalate to Khethiwe', title: "Pauses, cancels and most questions. Goes to Khethiwe's dashboard; her answer shows here.", onclick: () => { state.escalating = t.id; state.escTo = 'Khethiwe'; render() } }), ' ',
         h('button', { class: 'btn ghost sm', text: 'Escalate to Calvin', title: 'Refunds over $80, skin reactions, disputes or chargebacks, fraud. Goes to Calvin\'s page; his answer shows here.', onclick: () => { state.escalating = t.id; state.escTo = 'Calvin'; render() } }),
@@ -2137,6 +2147,71 @@
     wrap.append(h('p', { class: 'muted', style: 'margin-top:12px;font-size:11.5px', text: 'Built from the published policy and 116 past refund cases in support@innaderm.com (2 Jun to 24 Oct 2026). Suggestions only: nothing here refunds, cancels or sends anything. A person does the action, checks it happened, then sends.' }))
     if (state.matrixRow) setTimeout(() => { const el = document.getElementById('m-' + state.matrixRow); if (el) el.scrollIntoView({ block: 'center' }); state.matrixRow = null }, 50)
     return wrap
+  }
+
+  // ---------- Shared case link (case mode) ----------
+  async function caseApi(path, body) {
+    const r = await fetch(`/api/case/${encodeURIComponent(CASE)}${path}`, { method: body ? 'POST' : 'GET', headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+    let j = null
+    try { j = await r.json() } catch {}
+    if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`)
+    return j
+  }
+  async function bootCase() {
+    state.me = { name: 'Calvin', role: 'case' }; state.view = 'board'
+    render()
+    try {
+      if (CASE === 'demo') {
+        const b = demoBoard()
+        const main = b.tickets.find((t) => t.flags.includes('chargeback')) || b.tickets[0]
+        b.tickets = b.tickets.filter((t) => t.id === main.id || (main.customerEmail && t.customerEmail === main.customerEmail))
+        b.caseMode = { mainId: main.id, sharedBy: 'Kashif', sharedAt: new Date(Date.now() - 2 * 3600e3).toISOString(), expiresAt: new Date(Date.now() + 30 * 864e5).toISOString() }
+        state.board = b
+      } else state.board = await caseApi('')
+      const all = mergedTickets(state.board)
+      const t = all.find((x) => x.id === state.board.caseMode.mainId || (x.members || []).some((m) => m.id === state.board.caseMode.mainId)) || all[0]
+      state.openTicket = t?.id || null
+      document.title = `InnaDerm case: ${t?.customerName || t?.customerEmail || 'customer'}`
+    } catch (e) { state.boardError = e.message }
+    render()
+  }
+  function caseView() {
+    const b = state.board, cm = b?.caseMode
+    const frag = h('div')
+    frag.append(h('header', { class: 'top' }, h('div', { class: 'top-in' },
+      h('div', { class: 'brand' }, h('div', { class: 'mark', text: 'IN' }), h('div', null, h('span', { class: 'name', text: 'InnaDerm' }), h('span', { class: 'sub', text: 'Shared case' }))),
+      cm ? h('span', { class: 'muted', style: 'font-size:12px', text: `Shared by ${cm.sharedBy || 'the team'} · link works until ${fmtDate(cm.expiresAt)}` }) : null,
+      h('button', { class: 'icon-btn', title: 'Light / dark', 'aria-label': 'Toggle theme', onclick: toggleTheme, html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>' }))))
+    const main = h('main', { class: 'wrap' })
+    if (state.boardError) main.append(h('div', { class: 'banner', style: 'margin-top:16px', text: state.boardError }))
+    else if (!b) main.append(h('p', { class: 'muted', style: 'margin-top:16px', text: 'Loading the case…' }))
+    else {
+      const t = mergedTickets(b).find((x) => x.id === state.openTicket)
+      if (!t) main.append(h('p', { class: 'muted', text: 'This case has no ticket.' }))
+      else main.append(h('div', { class: 'tlist', style: 'margin-top:16px' }, ticketRow(t, b)), messageKashifBox(t))
+    }
+    frag.append(main)
+    return frag
+  }
+  function messageKashifBox(t) {
+    const e = t.esc || {}
+    const ta = h('textarea', { class: 'note', rows: 3, style: 'width:100%;min-height:90px;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--page);color:var(--ink)', placeholder: 'Message Kashif: what to do, or anything he should know. Not sent to the customer.' }, state.caseNote || '')
+    ta.oninput = (ev) => { state.caseNote = ev.target.value }
+    const msg = h('span', { class: 'msg' })
+    const go = h('button', { class: 'btn', text: 'Message Kashif', onclick: async () => {
+      const text = ta.value.trim()
+      if (!text) { msg.textContent = 'Write the message first.'; return }
+      go.disabled = true; msg.textContent = 'Sending…'
+      try {
+        if (CASE !== 'demo') await caseApi('', { message: text })
+        t.esc = { ...(t.esc || {}), calvinAnswer: text, calvinAnsweredAt: Date.now(), status: 'answered' }; state.caseNote = ''; render()
+      } catch (err) { msg.textContent = err.message; go.disabled = false }
+    } })
+    return h('div', { class: 'card', style: 'margin-top:14px' },
+      h('div', { class: 'lbl', text: 'Message Kashif' }),
+      e.calvinAnswer ? h('div', { class: 'cmt calvin' }, h('b', { text: 'You ' }), h('span', { class: 'muted', text: e.calvinAnsweredAt ? agoTxt(new Date(e.calvinAnsweredAt).toISOString()) : '' }), h('p', { text: e.calvinAnswer })) : null,
+      h('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 8px', text: 'Shows on the ticket for Kashif and on Khethiwe\'s dashboard. To answer the customer, use the reply box above.' }),
+      ta, h('div', { class: 'actions', style: 'margin-top:8px' }, go, msg))
   }
 
   function demoBoard() {
