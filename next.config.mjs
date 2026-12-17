@@ -21,6 +21,9 @@ const nextConfig = {
       { source: '/calvin', destination: '/calvin/index.html' },
       // Shareable case link (no login; the token is the key): the Support board's ticket view in case mode.
       { source: '/case/:token', destination: '/innaderm/index.html' },
+      // Backup lock and restore (admin only; 17 Dec 2026).
+      { source: '/backup-lock', destination: '/backup-lock/index.html' },
+      { source: '/restore', destination: '/restore/index.html' },
     ]
   },
   async headers() {
@@ -38,6 +41,8 @@ const nextConfig = {
       { source: '/calvin/:path*', headers: [{ key: 'Content-Security-Policy', value: frame }, { key: 'Cache-Control', value: 'no-store, max-age=0' }] },
       // The case page holds customer data behind an unguessable link: never cache, index or leak the URL.
       { source: '/case/:path*', headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }, { key: 'Referrer-Policy', value: 'no-referrer' }, { key: 'Content-Security-Policy', value: frame }] },
+      // Backup lock and restore: admin pages that handle the backup passphrase in the browser.
+      ...['/backup-lock', '/backup-lock/:path*', '/restore', '/restore/:path*', '/backup-lock.js'].map((source) => ({ source, headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }, { key: 'Referrer-Policy', value: 'no-referrer' }, { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }] })),
     ]
   },
 }

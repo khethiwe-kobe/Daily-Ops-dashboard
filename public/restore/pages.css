@@ -1,0 +1,23 @@
+/* /backup-lock and /restore: small admin pages on the shared InnaDerm styles. */
+body { background: var(--page); color: var(--ink); }
+.bk { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 14px; }
+.bk h1 { font-size: 20px; font-weight: 600; }
+.bk h2 { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.bk p, .bk li { font-size: 14px; line-height: 1.5; }
+.bk ol { padding-left: 20px; display: grid; gap: 4px; }
+.bk .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.bk .field { margin-top: 10px; }
+.bk code, .bk .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.bk .key { display: block; word-break: break-all; background: var(--surface-2); border: 1px solid var(--hair); border-radius: 8px; padding: 10px; max-height: 140px; overflow: auto; }
+.bk .ok { color: var(--good); font-weight: 500; }
+.bk .bad { color: var(--bad, #c0392b); font-weight: 500; }
+.bk .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--ink-2); font-size: 14px; cursor: pointer; }
+.bk .drop.over { border-color: var(--accent); background: var(--surface-2); }
+.bk table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bk th, .bk td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+.bk th { font-weight: 500; color: var(--ink-2); font-size: 12px; }
+.bk td.n, .bk th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.bk .scroll { overflow-x: auto; }
+.bk .warnbox { border-left: 3px solid var(--warn, #d68910); padding: 8px 12px; background: var(--surface-2); border-radius: 6px; font-size: 13px; }
+.bk select, .bk input[type=text], .bk input[type=password] { border: 1px solid var(--line); background: var(--page); color: var(--ink); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.bk .log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre-wrap; max-height: 260px; overflow: auto; }
