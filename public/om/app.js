@@ -542,6 +542,13 @@
       h('span', { class: 'tags' }, loopTag, r.doneVia === 'your message' ? h('span', { class: 'tag good', title: 'Counted done from your own message to Kashif', text: 'Done (your message)' }) : null, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
     return h('div', { class: 'trow' + (r.breach ? ' back' : open ? ' open' : '') }, sum, open ? subDetail(r) : null)
   }
+  // Built-in reasons, then her own (saved in the Command Center settings), then Other.
+  const ADD_REASON = '__add_reason__'
+  function subReasonList() {
+    const base = SUB_REASONS.filter((x) => x !== 'Other')
+    const own = (Array.isArray(state.settings?.subReasons) ? state.settings.subReasons : []).filter((x) => typeof x === 'string' && !base.some((b) => b.toLowerCase() === x.toLowerCase()))
+    return [...base, ...own, 'Other']
+  }
   function suggestReason(t) {
     const x = String(t || '').toLowerCase()
     return /e-?mail|duplicate|twice|two subscriptions|wrong account/.test(x) ? 'Wrong email or duplicate'
@@ -618,9 +625,28 @@
       h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }),
       kashifThread(r))
     const subs = r.loop?.subs || []
-    const reason = h('select', null, SUB_REASONS.map((x) => h('option', { text: x }))), note = h('input', { placeholder: 'Detail (optional)', value: r.kashifReason || '' })
+    const opts = subReasonList(); if (r.logged?.reason && !opts.includes(r.logged.reason)) opts.splice(opts.length - 1, 0, r.logged.reason)
+    const reason = h('select', null, opts.map((x) => h('option', { text: x })), h('option', { value: ADD_REASON, text: 'Add a reason…' })), note = h('input', { placeholder: 'Detail (optional)', value: r.kashifReason || '' })
     if (r.logged) { reason.value = r.logged.reason; note.value = r.logged.note || '' } else reason.value = suggestReason(`${r.kashifReason} ${t0?.customerSaid || ''}`)
     const msg = h('span', { class: 'msg' })
+    // "Add a reason…": her own reason joins the list for good and counts in the report.
+    let prev = reason.value
+    const newReason = h('input', { placeholder: 'New reason, e.g. Wants to try it first', maxlength: '60' })
+    const addMsg = h('span', { class: 'msg' })
+    const pick = (v) => { if (![...reason.options].some((o) => o.value === v)) reason.insertBefore(h('option', { text: v }), reason.querySelector(`option[value="${ADD_REASON}"]`).previousSibling); reason.value = v; prev = v }
+    const addReason = async () => {
+      const v = newReason.value.replace(/\s+/g, ' ').trim()
+      if (!v) { addMsg.textContent = 'Type a reason first.'; return }
+      const same = subReasonList().find((x) => x.toLowerCase() === v.toLowerCase())
+      if (same) { pick(same); showAdd(false); return }
+      addMsg.textContent = 'Saving…'
+      try { state.settings = await api('/api/om/settings', { method: 'POST', body: { addSubReason: v } }); pick(subReasonList().find((x) => x.toLowerCase() === v.toLowerCase()) || v); newReason.value = ''; addMsg.textContent = ''; showAdd(false) }
+      catch (e) { addMsg.textContent = e.message }
+    }
+    const addRow = h('div', { class: 'addreason', style: 'display:none;gap:6px;flex-wrap:wrap;align-items:center' }, newReason, h('button', { class: 'btn sm', type: 'button', text: 'Add', onclick: addReason }), h('button', { class: 'btn ghost sm', type: 'button', text: 'Cancel', onclick: () => { showAdd(false); addMsg.textContent = '' } }), addMsg)
+    const showAdd = (on) => { addRow.style.display = on ? 'flex' : 'none' }
+    newReason.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addReason() } })
+    reason.addEventListener('change', () => { if (reason.value === ADD_REASON) { reason.value = prev; showAdd(true); newReason.focus() } else prev = reason.value })
     const logIt = async () => { msg.textContent = 'Saving…'; try { await save('sublog', { order: r.order, customer: r.customer, action: r.ask, reason: reason.value, note: note.value, requested: ymd(new Date(r.at)), logged: today(), loopStatus: r.status || '' }, r.key, true) } catch (e) { msg.textContent = e.message } }
     const right = h('div', null,
       h('div', { class: 'lbl', text: 'Loop' }),
@@ -629,7 +655,7 @@
         : h('div', { class: 'list' }, subs.map((s) => h('div', { class: 'it' }, h('div', null, h('b', { text: s.status.toLowerCase() }), s.id === r.loop.matchId ? h('span', { class: 'tag good', text: 'this order' }) : null, h('div', { class: 'm', text: `Loop #${s.id}${s.next && s.status === 'ACTIVE' ? ' · next billing ' + new Date(s.next * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}` })),
           s.link ? ext(s.link, 'Open in Loop', 'btn sm') : h('span', { class: 'muted', style: 'font-size:12px', text: 'No Loop link' })))),
       h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Log the reason (for the weekly and monthly report)' }),
-      h('div', { class: 'reasonbox', style: 'display:grid;gap:6px' }, reason, note, h('div', { class: 'actions' }, h('button', { class: 'btn sm', text: r.logged ? 'Update' : 'Log reason', onclick: logIt }), msg)))
+      h('div', { class: 'reasonbox', style: 'display:grid;gap:6px' }, reason, addRow, note, h('div', { class: 'actions' }, h('button', { class: 'btn sm', text: r.logged ? 'Update' : 'Log reason', onclick: logIt }), msg)))
     return h('div', { class: 'tdetail' }, left, right)
   }
   function loopLinkSetup() {
