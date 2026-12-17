@@ -177,7 +177,7 @@
     render(); loadPart('items', '/api/om/items')
   }
   function setBrand(b) { state.brand = b; safeSet('om.brand', b); document.documentElement.dataset.brand = b; render(); loadBrand(b) }
-  setInterval(() => { if (state.me && document.visibilityState === 'visible' && state.me.role === 'admin') { const b = state.brand; ['fulfil', 'offers'].forEach((p) => loadShop(p, b, true)); loadShop('rates', b, true, state.rateP) } }, 10 * 60e3)
+  setInterval(() => { if (state.me && document.visibilityState === 'visible' && state.me.role === 'admin') { const b = state.brand; ['fulfil', 'offers'].forEach((p) => loadShop(p, b, true)); loadShop('rates', b, true, state.rateP); if (!state.loading.subs) loadSubs(false) } }, 10 * 60e3)
   async function loadPart(key, url) {
     state.loading[key] = true; render()
     try { state[key] = await api(url); state.errors[key] = null } catch (e) { state.errors[key] = e.message }
@@ -591,13 +591,14 @@
       doneBar(r),
       box, h('div', { class: 'row-actions' }, ask, send, msg))
   }
-  // One click once Loop confirms it: replies in Kashif's thread that the request is done.
+  // Once Loop confirms it, the server replies "Done" in Kashif's thread by itself
+  // (InnaDerm). The button stays for Serentia, unmatched subscriptions and failures.
   function doneBar(r) {
     const verb = r.ask === 'cancel' || r.doneVia === 'cancelled instead' ? 'cancelled' : 'paused'
-    if (r.toldKashif) return h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: 'Kashif told' }), ` ${fmtWhen(r.toldKashif)}: ${verb} in Loop.`)
+    if (r.toldKashif) return h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: r.toldAuto ? 'Kashif told automatically' : 'Kashif told' }), ` ${fmtWhen(r.toldKashif)}: ${verb} in Loop.`)
     const unverifiable = r.brand === 'SER' || !r.loop || r.loop.error || !(r.loop.subs || []).length
     if (!r.done && !unverifiable) return h('div', { class: 'donebar' }, h('span', { class: 'muted', text: `Loop still shows ${r.status ? r.status.toLowerCase() : 'no matching subscription'}. Once you've ${verb} it in Loop, re-check, then tell Kashif in one click.` }), h('button', { class: 'btn ghost sm', text: state.loading.subs ? 'Checking…' : 'Re-check Loop', disabled: state.loading.subs, onclick: () => loadSubs(true) }))
-    const msg = h('span', { class: 'msg' })
+    const msg = h('span', { class: 'msg', text: r.autoError ? `Automatic reply failed (${r.autoError}). It tries again on the next check, or send it now:` : '' })
     const btn = h('button', { class: 'btn sm', text: `Done: tell Kashif it's ${verb}` })
     // Where this page cannot see the subscription in Loop (Serentia, or no match), you confirm it yourself: two clicks.
     let armed = !unverifiable
