@@ -907,16 +907,33 @@
     text.oninput = () => { armed = false; sendBtn.textContent = 'Send to Kashif'; sendBtn.classList.remove('danger') }
     const rateWhy = (r) => !r ? (state.loading[lk] ? 'Reading Shopify…' : state.errors[lk] || 'Not read yet') : r.notConnected ? 'Shopify not connected' : r.disputesError ? `Can't read disputes: ${r.disputesError}` : !r.orders ? 'No paid orders in this period yet' : null
     const open = cur?.openDisputes || []
+    // Evidence she marked as added (saved on this page, shows at once); Shopify
+    // itself moves the dispute to "under review" once it has the evidence.
+    const evOf = (x) => (state.items?.evidence || []).find((e) => e.id === 'ev_' + x.id)
+    const waiting = open.filter((x) => x.status === 'NEEDS_RESPONSE' && !evOf(x))
+    const marked = open.filter((x) => x.status === 'NEEDS_RESPONSE' && evOf(x))
+    const markEv = async (x, on) => {
+      try {
+        if (on) await save('evidence', { disputeId: x.id, order: x.order, at: Date.now() }, 'ev_' + x.id)
+        else { await api('/api/om/items', { method: 'POST', body: { kind: 'evidence', id: 'ev_' + x.id, delete: true } }); state.items.evidence = (state.items.evidence || []).filter((e) => e.id !== 'ev_' + x.id); render() }
+      } catch (e) { alert('Not saved: ' + e.message) }
+    }
+    const evCell = (x) => {
+      const ev = evOf(x)
+      if (x.status !== 'NEEDS_RESPONSE') return h('span', { class: 'muted', text: 'in Shopify' })
+      if (ev) return h('span', null, h('span', { class: 'tag good', text: 'Evidence added ' + fmtWhen(ev.at) }), ' ', h('button', { class: 'btn ghost sm', text: 'Undo', onclick: () => markEv(x, false) }))
+      return h('button', { class: 'btn sm', text: 'Mark evidence added', onclick: () => markEv(x, true) })
+    }
     return h('div', null, brandBar('Chargebacks and CS', cur?.checkedAt ? `Checked ${fmtWhen(cur.checkedAt)}` : null), accessNote(b), errBox(lk, 'Could not read Shopify'),
       h('div', { class: 'decision hero' },
         h('div', null, h('div', { class: 'q', text: `${BN[b]} dispute rate, this month` }), h('div', { class: 'now', text: dr == null ? '–' : pct(dr) }), h('div', { class: 'nowsub', text: dr == null ? rateWhy(cur) : `${cur.disputes} disputes opened (${cur.chargebacks} chargebacks) on ${cur.orders} paid orders this month · Shopify Payments only, PayPal not included · target under 1%` })),
         h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Last month' }), h('div', { class: 'v', text: prev?.disputeRate == null ? '–' : pct(prev.disputeRate) }), h('div', { class: 's', text: prev?.disputeRate == null ? (rateWhy(prev) || '') : `${prev.disputes} disputes on ${prev.orders} orders` })),
-        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Disputes needing a response' }), h('div', { class: 'v', style: open.some((x) => x.status === 'NEEDS_RESPONSE') ? 'color:#ff8f7d' : null, text: cur?.openDisputes ? String(open.filter((x) => x.status === 'NEEDS_RESPONSE').length) : '–' }), h('div', { class: 's', text: cur?.openDisputes ? `${open.filter((x) => x.status === 'UNDER_REVIEW').length} under review` : 'needs dispute access' })),
+        h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Disputes needing a response' }), h('div', { class: 'v', style: waiting.length ? 'color:#ff8f7d' : null, text: cur?.openDisputes ? String(waiting.length) : '–' }), h('div', { class: 's', text: cur?.openDisputes ? `${marked.length ? marked.length + ' evidence added · ' : ''}${open.filter((x) => x.status === 'UNDER_REVIEW').length} under review` : 'needs dispute access' })),
         h('div', { class: 'mini' }, h('div', { class: 'l', text: 'Risky emails waiting' }), h('div', { class: 'v', style: Array.isArray(risk) && risk.some((x) => x.waiting) ? 'color:#ff8f7d' : null, text: Array.isArray(risk) ? String(risk.filter((x) => x.waiting).length) : '–' }), h('div', { class: 's', text: b === 'INN' ? 'dispute, legal or reaction' : 'inbox not connected' }))),
       dlinkSection(b),
       cur?.openDisputes ? section('Open disputes in Shopify', 'Live. Evidence goes in before the due date; log each as a case below with its root cause.', null,
-        h('div', { class: 'card scrollx' }, open.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Order', 'Opened', 'Type', 'Reason', 'Status', 'Evidence due', 'Amount'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))),
-          h('tbody', null, open.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: lowStatus(x.type) }), h('td', { text: lowStatus(x.reason) }), h('td', null, h('span', { class: 'tag ' + (x.status === 'NEEDS_RESPONSE' ? 'bad' : ''), text: lowStatus(x.status) })), h('td', { text: x.due ? fmtDue(x.due) : '–' }), h('td', { class: 'num', text: money(x.amount) }))))) : h('div', { class: 'empty', text: 'No open disputes.' }))) : null,
+        h('div', { class: 'card scrollx' }, open.length ? h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Order', 'Opened', 'Type', 'Reason', 'Status', 'Evidence due', 'Amount', 'Evidence'].map((x, i) => h('th', { class: i === 6 ? 'num' : null, text: x })))),
+          h('tbody', null, open.map((x) => h('tr', null, h('td', null, x.order ? ordLink(x.order) : '–'), h('td', { text: fmtWhen(x.at) }), h('td', { text: lowStatus(x.type) }), h('td', { text: lowStatus(x.reason) }), h('td', null, h('span', { class: 'tag ' + (x.status === 'NEEDS_RESPONSE' ? (evOf(x) ? 'good' : 'bad') : ''), text: x.status === 'NEEDS_RESPONSE' && evOf(x) ? 'evidence added' : lowStatus(x.status) })), h('td', { text: x.due ? fmtDue(String(x.due).slice(0, 10)) : '–' }), h('td', { class: 'num', text: money(x.amount) }), h('td', null, evCell(x)))))) : h('div', { class: 'empty', text: 'No open disputes.' }))) : null,
       h('div', { class: 'grid section' },
         h('div', { class: 'card c6' }, h('div', { class: 'card-head' }, h('div', null, h('h3', { text: 'Risky support emails' }), h('div', { class: 'hint', text: 'Last 30 days. Waiting on us first. Escalate the same day.' }))),
           !Array.isArray(risk) ? h('div', { class: 'empty', text: risk?.error || 'Loading…' }) : risk.length ? h('div', { class: 'list' }, risk.map((x) => h('div', { class: 'it' }, h('div', null, h('a', { href: x.link, target: '_blank', rel: 'noopener', text: x.customer || x.subject }), x.flags.map((fl) => h('span', { class: 'tag bad', text: fl })), x.waiting ? h('span', { class: 'tag warn', text: 'waiting on us' }) : null, h('div', { class: 'm', text: x.said })), h('span', { class: 'age' + (x.waiting && x.ageH > 24 ? ' bad' : ''), text: ageTxt(x.ageH) })))) : h('div', { class: 'empty', text: 'No risky emails in 30 days.' })),
