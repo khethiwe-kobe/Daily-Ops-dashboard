@@ -357,6 +357,22 @@
   // answers here and Kashif sees it on his ticket. Cases with Calvin (escalated
   // straight to him, or forwarded by her) are on his page, /calvin, and show
   // here with his answer. Older ClickUp tasks stay listed until they're closed.
+  // A CS-board ticket that is really a pause/cancel request: list it under
+  // Subscriptions (Loop check, emails, reason log) instead of here. Nothing
+  // changes in Loop or on the CS board.
+  async function toSubs(r, ask) {
+    const threadId = String(r.id).replace(/^board:/, '')
+    if (!confirm(`Move to Subscriptions as a ${ask}?\n\n${r.customer || r.name}\n\nIt leaves this list and shows under Subscriptions with its Loop check. Nothing is changed in Loop or on the CS board.`)) return
+    try {
+      await save('subreq', { threadId, ask, brand: 'INN', customer: r.customer || '', order: (r.orders || [])[0] || '', note: `From the CS board: ${r.name}`, at: Date.now() }, 'subreq_' + threadId)
+      state.errors['esc_' + r.id] = null
+      loadPart('esc', '/api/om/escalations'); loadSubs(true)
+    } catch (e) { state.errors['esc_' + r.id] = e.message; render() }
+  }
+  async function fromSubs(r) {
+    if (!confirm(`Take ${r.customer || 'this request'} off Subscriptions?\n\nIt goes back to Escalations while it is still "With Khethiwe" on the CS board.`)) return
+    try { await api('/api/om/items', { method: 'POST', body: { kind: 'subreq', id: r.key, delete: true } }); loadSubs(true); loadPart('esc', '/api/om/escalations') } catch (e) { alert(e.message) }
+  }
   async function escAct(r, action) {
     const dash = r.source === 'dashboard'
     if (action === 'forward' && !confirm(`Forward to Calvin?\n\n"${r.name}"\n\n${dash ? 'It moves to his page (/calvin) and a ClickUp task is assigned to him' : 'This adds Calvin to the ClickUp task'}, so ClickUp notifies him.`)) return
@@ -401,7 +417,7 @@
         dash ? h('button', { class: 'btn sm', disabled: busy, text: r.answer ? 'Update answer' : 'Send answer', onclick: () => escAct(r, 'answer') }) : null,
         ext(r.url, dash ? "Calvin's ClickUp task" : 'Open in ClickUp'), ext(r.gmail, 'Open the ticket'), r.to === 'calvin' ? h('a', { class: 'btn ghost sm', href: '/calvin#' + r.id, target: '_blank', rel: 'noopener', text: "Calvin's link" }) : null,
         r.source !== 'board' && !r.withCalvin ? h('button', { class: 'btn ghost sm', disabled: busy, text: 'Forward to Calvin', onclick: () => escAct(r, 'forward') }) : null,
-        r.source !== 'board' ? h('button', { class: 'btn ghost sm', disabled: busy, text: busy ? 'Saving…' : 'Done', onclick: () => escAct(r, 'done') }) : h('span', { class: 'hint', text: 'Marked "With Khethiwe" on the CS board without an escalation: change its status there.' }),
+        r.source !== 'board' ? h('button', { class: 'btn ghost sm', disabled: busy, text: busy ? 'Saving…' : 'Done', onclick: () => escAct(r, 'done') }) : [h('button', { class: 'btn ghost sm', disabled: busy, text: 'Subscriptions: pause', onclick: () => toSubs(r, 'pause') }), h('button', { class: 'btn ghost sm', disabled: busy, text: 'Subscriptions: cancel', onclick: () => toSubs(r, 'cancel') }), h('span', { class: 'hint', text: 'Marked "With Khethiwe" on the CS board without an escalation: change its status there, or move it to Subscriptions.' })],
         draft != null && draft !== (r.answer || '') ? h('span', { class: 'hint', text: 'Not sent yet' }) : null,
         state.errors['esc_' + r.id] ? h('span', { class: 'tag bad', text: state.errors['esc_' + r.id] }) : null))
   }
@@ -538,8 +554,8 @@
     const sum = h('button', { class: 'tsum', 'aria-expanded': String(open), onclick: () => { open ? state.open.delete(r.key) : state.open.add(r.key); render() } },
       h('span', { class: 'sla ' + (r.done ? 'ok' : r.breach ? 'bad' : r.hours > 12 ? 'warn' : ''), text: r.done ? 'Done' : ageTxt(r.hours) }),
       h('span', { class: 'who' }, h('b', { text: r.customer || 'Customer' })),
-      h('span', { class: 'subj' }, h('b', { text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}` }), h('span', { text: r.threads?.[0]?.customerSaid ? `"${r.threads[0].customerSaid.slice(0, 90)}"` : r.kashifReason })),
-      h('span', { class: 'tags' }, loopTag, r.doneVia === 'your message' ? h('span', { class: 'tag good', title: 'Counted done from your own message to Kashif', text: 'Done (your message)' }) : null, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
+      h('span', { class: 'subj' }, h('b', { text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.order || 'no order number'}${r.which ? ' (' + r.which + ')' : ''}` }), h('span', { text: r.threads?.[0]?.customerSaid ? `"${r.threads[0].customerSaid.slice(0, 90)}"` : r.kashifReason })),
+      h('span', { class: 'tags' }, loopTag, r.doneVia === 'your message' ? h('span', { class: 'tag good', title: 'Counted done from your own message to Kashif', text: 'Done (your message)' }) : null, r.threads?.length ? h('span', { class: 'tag', text: 'Email' }) : null, r.logged ? h('span', { class: 'tag good', text: r.logged.reason }) : null, r.source === 'board' ? h('span', { class: 'tag', text: 'From CS board' }) : r.done && !r.toldKashif ? h('span', { class: 'tag warn', text: 'Tell Kashif' }) : r.toldKashif ? h('span', { class: 'tag good', text: 'Kashif told' }) : null))
     return h('div', { class: 'trow' + (r.breach ? ' back' : open ? ' open' : '') }, sum, open ? subDetail(r) : null)
   }
   // Built-in reasons, then her own (saved in the Command Center settings), then Other.
@@ -622,12 +638,17 @@
         r.threads.length > 1 ? h('details', null, h('summary', { text: `${r.threads.length - 1} more thread${r.threads.length > 2 ? 's' : ''}` }), r.threads.slice(1).map((t) => h('div', { style: 'margin-top:8px' }, h('p', { class: 'said', text: t.customerSaid }), h('div', { class: 'row-actions' }, ext(t.link, `Open: ${t.subject}`))))) : null)
         : h('p', { class: 'muted', style: 'margin:4px 0', text: r.email ? 'No email found in the support inbox under this address, order number or name. The customer may have written from another address: search Gmail below, or ask Kashif.' : 'Customer email not found for this order. Ask Kashif below.' }),
       h('div', { class: 'kv-line' }, h('span', { class: 'muted', text: 'Order email: ' }), r.email ? h('b', { class: 'copy', title: 'Click to copy', text: r.email, onclick: (e) => { try { navigator.clipboard.writeText(r.email); e.target.dataset.copied = '1'; setTimeout(() => { delete e.target.dataset.copied }, 1200) } catch {} } }) : h('span', { text: 'not found' }), ' ', ext(r.gmailSearch, 'Search Gmail')),
-      h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Kashif wrote' }),
-      h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }),
-      kashifThread(r))
+      r.source === 'board' ? [
+        h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Added from the CS board' }),
+        h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer || 'Customer'}${r.order ? ' · ' + r.order : ''}\n${r.kashifReason || ''}\nMoved here ${fmtWhen(r.at)}` }),
+        r.done ? h('div', { class: 'donebar ok' }, h('span', { class: 'tag good', text: `Loop: ${r.ask === 'cancel' || r.doneVia === 'cancelled instead' ? 'cancelled' : 'paused'}` }), ' Change the ticket\'s status on the CS board when you reply to the customer.') : null,
+        h('div', { class: 'row-actions' }, ext(r.ticket, 'Open the ticket', 'btn sm'), h('button', { class: 'btn ghost sm', text: 'Take off Subscriptions', onclick: () => fromSubs(r) }))]
+        : [h('div', { class: 'lbl', style: 'margin-top:14px', text: 'Kashif wrote' }),
+          h('p', { class: 'said k', text: `${r.ask === 'cancel' ? 'Cancel' : 'Pause'} · ${r.customer} · ${r.order}${r.which ? ' (' + r.which + ')' : ''}\nReason: ${r.kashifReason || '(none given)'}\nSent ${fmtWhen(r.at)}` }),
+          kashifThread(r)])
     const subs = r.loop?.subs || []
     const opts = subReasonList(); if (r.logged?.reason && !opts.includes(r.logged.reason)) opts.splice(opts.length - 1, 0, r.logged.reason)
-    const reason = h('select', null, opts.map((x) => h('option', { text: x })), h('option', { value: ADD_REASON, text: 'Add a reason…' })), note = h('input', { placeholder: 'Detail (optional)', value: r.kashifReason || '' })
+    const reason = h('select', null, opts.map((x) => h('option', { text: x })), h('option', { value: ADD_REASON, text: 'Add a reason…' })), note = h('input', { placeholder: 'Detail (optional)', value: r.source === 'board' ? '' : (r.kashifReason || '') })
     if (r.logged) { reason.value = r.logged.reason; note.value = r.logged.note || '' } else reason.value = suggestReason(`${r.kashifReason} ${t0?.customerSaid || ''}`)
     const msg = h('span', { class: 'msg' })
     // "Add a reason…": her own reason joins the list for good and counts in the report.
